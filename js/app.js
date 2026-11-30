@@ -128,7 +128,7 @@
     mostrarErro('');
     if (!bibliotecasCarregadas()) return;
     if (!/\.(xlsx|xlsm|xls)$/i.test(arquivo.name)) {
-      mostrarErro('Envie um arquivo do Excel (.xlsx).');
+      mostrarErro('Envie um arquivo do Excel (.xlsx ou .xls).');
       return;
     }
     try {
@@ -178,7 +178,10 @@
     el.resumo.append(titulo, ` — aba “${lido.nomeAba}”`);
     const lista = document.createElement('ul');
     const plural = (n, s, p) => (n === 1 ? s : p);
+    const nomeColuna = (c) => `coluna ${c.letra} (${c.titulo ? `“${c.titulo}”` : 'reconhecida pelo conteúdo'})`;
     const itens = [
+      `CNPJ: ${nomeColuna(lido.colunaCnpj)} · Nome da empresa: ` +
+        (lido.colunaEmpresa ? nomeColuna(lido.colunaEmpresa) : 'coluna não encontrada, ficará em branco'),
       `${estado.linhas.length} ${plural(estado.linhas.length, 'linha', 'linhas')} com dados`,
       `${estado.unicos.length} ${plural(estado.unicos.length, 'CNPJ', 'CNPJs')} para consultar` +
         (estado.unicos.length ? ` (Simples e SIMEI em ≈ ${formatarDuracao(estimativa)})` : ''),
@@ -195,7 +198,9 @@
     }
     const talvez = estado.linhas.filter((l) => l.talvezCpf).length;
     if (talvez) itens.push(`${talvez} ${plural(talvez, 'número vale', 'números valem')} como CPF e como CNPJ: ${plural(talvez, 'será consultado', 'serão consultados')} como CNPJ`);
-    if (!lido.temColunaEmpresa) itens.push('Coluna EMPRESA não encontrada: o nome ficará em branco');
+    const enfeites = lido.linhasRelatorio.length;
+    if (enfeites) itens.push(`${enfeites} ${plural(enfeites, 'linha de título ou total do relatório ignorada', 'linhas de título ou total do relatório ignoradas')}`);
+    if (lido.outrasAbas.length) itens.push(`Só esta aba foi lida. Também há CNPJs em: ${lido.outrasAbas.map((a) => `“${a}”`).join(', ')}`);
     for (const t of itens) {
       const li = document.createElement('li');
       li.textContent = t;

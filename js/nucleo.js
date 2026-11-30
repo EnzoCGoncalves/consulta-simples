@@ -34,14 +34,17 @@
 
   // ---------------------------------------------------------------- texto e datas
 
-  /** "Cnpj ", "CNPJ:", "empresa" → "CNPJ", "EMPRESA" (sem acento, maiúsculas, sem pontuação). */
+  /** "Cnpj ", "C.N.P.J.:", "empresa" → "CNPJ", "CNPJ", "EMPRESA" (sem acento, maiúsculas, sem pontuação). */
   function normalizarCabecalho(valor) {
     return String(valor == null ? '' : valor)
       .normalize('NFD')
       .replace(/[̀-ͯ]/g, '')
       .toUpperCase()
       .replace(/[^A-Z0-9]+/g, ' ')
-      .trim();
+      .trim()
+      .replace(/\bC N P J\b/g, 'CNPJ')
+      .replace(/\bC P F\b/g, 'CPF')
+      .replace(/\bC G C\b/g, 'CGC');
   }
 
   const doisDigitos = (n) => String(n).padStart(2, '0');
@@ -160,52 +163,335 @@
 
   // ---------------------------------------------------------------- leitura da planilha
 
-  // Cabeçalhos aceitos quando não há uma coluna chamada só "CNPJ" (planilhas com CPF e CNPJ juntos).
-  const CABECALHOS_MISTOS = ['CPF CNPJ', 'CNPJ CPF', 'CPF OU CNPJ', 'CNPJ OU CPF'];
+  /**
+   * Alguns sistemas contábeis exportam .xls com células gravadas ANTES do início da aba. O Excel
+   * tolera, mas o SheetJS para de ler ali e perde a aba inteira. Aqui essas células são movidas
+   * para dentro da aba. Arquivo normal (ou qualquer imprevisto) volta exatamente como veio.
+   */
+  function corrigirXls(XLSX, dados) {
+    const ASSINATURA = [0xd0, 0xcf, 0x11, 0xe0];
+    const BOF = 0x0809; // início de bloco (pasta de trabalho ou aba)
+    const EOF = 0x000a; // fim de bloco
+    const BOUNDSHEET = 0x0085; // índice: nome da aba e posição do BOF dela
+    if (!ASSINATURA.every((b, i) => dados[i] === b)) return dados; // não é .xls antigo
+    try {
+      const cfb = XLSX.CFB.read(dados, { type: 'array' });
+      const entrada = cfb.FileIndex.find((f) => /^(Workbook|Book)$/i.test(f.name) && f.size > 0);
+      if (!entrada) return dados;
+      const original = Uint8Array.from(entrada.content);
+      const u16 = (v, p) => v[p] | (v[p + 1] << 8);
 
-  /** Procura, nas primeiras linhas, a que tem a coluna CNPJ (e, se houver, EMPRESA). */
-  function localizarColunas(matriz, maxLinhas) {
-    const limite = Math.min(matriz.length, maxLinhas || 30);
-    for (let r = 0; r < limite; r++) {
-      const linha = matriz[r] || [];
-      let iEmpresa = -1;
-      let iCnpj = -1;
-      let iMisto = -1;
-      for (let c = 0; c < linha.length; c++) {
-        const nome = normalizarCabecalho(linha[c]);
-        if (nome === 'EMPRESA' && iEmpresa < 0) iEmpresa = c;
-        if (nome === 'CNPJ' && iCnpj < 0) iCnpj = c;
-        if (CABECALHOS_MISTOS.includes(nome) && iMisto < 0) iMisto = c;
+      const partes = [];
+      let soltos = []; // registros fora de qualquer bloco, esperando o próximo BOF
+      let nivel = 0;
+      let corrigiu = false;
+      for (let pos = 0; pos + 4 <= original.length; ) {
+        const tipo = u16(original, pos);
+        const fim = pos + 4 + u16(original, pos + 2);
+        const registro = original.subarray(pos, fim);
+        if (tipo === BOF) {
+          partes.push(registro);
+          if (nivel === 0 && soltos.length) {
+            for (const s of soltos) partes.push(s);
+            soltos = [];
+            corrigiu = true;
+          }
+          nivel++;
+        } else if (nivel === 0) {
+          soltos.push(registro);
+        } else {
+          partes.push(registro);
+          if (tipo === EOF) nivel--;
+        }
+        pos = fim;
       }
-      if (iCnpj < 0) iCnpj = iMisto;
-      if (iCnpj >= 0) return { linha: r, iEmpresa, iCnpj };
+      if (!corrigiu) return dados;
+
+      const novo = new Uint8Array(partes.reduce((soma, p) => soma + p.length, 0));
+      let n = 0;
+      for (const p of partes) {
+        novo.set(p, n);
+        n += p.length;
+      }
+      // Refaz o índice: cada aba aponta para o seu BOF, na ordem.
+      const abas = [];
+      const indice = [];
+      nivel = 0;
+      for (let pos = 0; pos + 4 <= novo.length; pos += 4 + u16(novo, pos + 2)) {
+        const tipo = u16(novo, pos);
+        if (tipo === BOF && nivel++ === 0 && pos > 0) abas.push(pos);
+        else if (tipo === EOF) nivel--;
+        else if (tipo === BOUNDSHEET) indice.push(pos);
+      }
+      if (abas.length !== indice.length) return dados;
+      indice.forEach((p, i) => new DataView(novo.buffer).setUint32(p + 4, abas[i], true));
+
+      entrada.content = novo;
+      entrada.size = novo.length;
+      return new Uint8Array(XLSX.CFB.write(cfb, { type: 'array' }));
+    } catch (e) {
+      return dados;
     }
-    return null;
   }
 
-  /** Lê a primeira aba e devolve as linhas com EMPRESA e CNPJ já tratado. */
+  /** O título é de coluna de CNPJ? 2 = só "CNPJ"; 1 = contém CNPJ ("CPF/CNPJ", "CNPJ do fornecedor"…); 0 = não. */
+  function tituloCnpj(valor) {
+    const texto = valorCelula(valor);
+    if (texto.length > 80 || texto.replace(/\D/g, '').length > 4) return 0; // frase longa ou "CNPJ: 12.345…"
+    const nome = normalizarCabecalho(texto);
+    if (nome === 'CNPJ') return 2;
+    return /\b(CNPJ|CGC)/.test(nome) ? 1 : 0;
+  }
+
+  // Títulos de coluna com o nome da empresa, do preferido ao menos preferido.
+  const TITULOS_EMPRESA = [
+    /^EMPRESA$/,
+    /\b(RAZAO|EMPRESARIAL|DENOMINACAO)\b/,
+    /^NOME\b(?!.*FANTASIA)/,
+    /\b(FORNECEDOR|CLIENTE|EMITENTE|PARTICIPANTE|PRESTADOR|TOMADOR|DESTINATARIO|REMETENTE|CREDOR|CONTRIBUINTE|FAVORECIDO|EMPRESA)(ES|S)?\b/,
+    /\bFANTASIA\b/,
+    /^DESCRICAO$/,
+  ];
+  const NAO_E_NOME =
+    /\b(COD|CODIGO|ID|CNPJ|CGC|CPF|NUMERO|TIPO|DATA|UF|ESTADO|CIDADE|MUNICIPIO|ENDERECO|BAIRRO|VALOR|CONTA|INSCRICAO|IE|IM|EMAIL|E MAIL|TELEFONE|FONE|SITUACAO|REGIME)\b/;
+
+  /** Ordem de preferência do título como nome da empresa (0 = melhor); -1 = não é. */
+  function tituloEmpresa(valor) {
+    const nome = normalizarCabecalho(valor);
+    if (!nome || nome.length > 60 || NAO_E_NOME.test(nome)) return -1;
+    return TITULOS_EMPRESA.findIndex((re) => re.test(nome));
+  }
+
+  /** CNPJ da célula, se ela for só um CNPJ com os dígitos verificadores certos. Senão ''. */
+  function cnpjDaCelula(valor) {
+    const texto = valorCelula(valor).trim();
+    if (!/^[0-9A-Z.\/\-\s]{11,24}$/i.test(texto)) return '';
+    const limpo = texto.replace(/[^0-9A-Z]/gi, '');
+    // Menos de 11 dígitos: pode ser telefone, código, data… não serve para reconhecer a coluna.
+    if (limpo.length < 11 || limpo.length > 14 || classificarCpf(texto)) return '';
+    const t = tratarCnpj(texto);
+    return t.valido ? t.cnpj : '';
+  }
+
+  /** O que há na coluna `c` a partir da linha `desde`: CNPJs distintos, documentos e células preenchidas. */
+  function resumirColuna(matriz, c, desde) {
+    const cnpjs = new Set();
+    let documentos = 0;
+    let preenchidas = 0;
+    let primeira = -1;
+    for (let r = desde; r < matriz.length; r++) {
+      const valor = (matriz[r] || [])[c];
+      const texto = valorCelula(valor).trim();
+      if (!texto) continue;
+      preenchidas++;
+      const cnpj = cnpjDaCelula(valor);
+      if (cnpj) cnpjs.add(cnpj);
+      if (cnpj || (texto.length >= 11 && classificarCpf(valor))) {
+        documentos++;
+        if (primeira < 0) primeira = r;
+      }
+    }
+    return { cnpjs: cnpjs.size, documentos, preenchidas, primeira };
+  }
+
+  /**
+   * Coluna onde estão os dados do título em (r, c). Com células mescladas, título e dados podem
+   * cair em colunas vizinhas: só então procura entre os títulos ao lado.
+   */
+  function colunaDosDados(matriz, r, c, pontuar) {
+    if (pontuar(c) > 0) return c;
+    const linha = matriz[r];
+    const vazia = (k) => !valorCelula(linha[k]).trim();
+    let melhor = c;
+    let pontos = 0;
+    const testar = (k) => {
+      const p = pontuar(k);
+      if (p > pontos) {
+        pontos = p;
+        melhor = k;
+      }
+    };
+    for (let k = c + 1; k < linha.length && vazia(k); k++) testar(k);
+    for (let k = c - 1; k >= 0 && vazia(k); k--) testar(k);
+    return melhor;
+  }
+
+  /** Coluna do nome, pelo título (na linha do cabeçalho ou vizinha) ou, sem título, pelo conteúdo. */
+  function localizarEmpresa(matriz, linhaCab, iCnpj) {
+    const dados = matriz.slice(linhaCab + 1).filter((l) => /\d{3}/.test(valorCelula(l[iCnpj])));
+    const textos = (c) => {
+      const distintos = new Set();
+      let total = 0;
+      if (c !== iCnpj) {
+        for (const l of dados) {
+          const t = valorCelula(l[c]).trim();
+          if (/[A-Za-zÀ-ÿ]{2}/.test(t)) {
+            total++;
+            distintos.add(t);
+          }
+        }
+      }
+      return { total, distintos: distintos.size };
+    };
+
+    for (const r of [linhaCab, linhaCab - 1, linhaCab + 1]) {
+      const linha = matriz[r];
+      if (linhaCab < 0 || !linha || /\d{3}/.test(valorCelula(linha[iCnpj]))) continue;
+      const achados = [];
+      linha.forEach((v, c) => {
+        const ordem = tituloEmpresa(v);
+        if (ordem < 0 || c === iCnpj) return;
+        if (r !== linhaCab && /:\s*$/.test(valorCelula(v))) return; // "Empresa:" do topo do relatório
+        achados.push({ ordem, c, coluna: colunaDosDados(matriz, r, c, (k) => textos(k).total), linhaTitulo: r });
+      });
+      achados.sort((a, b) => a.ordem - b.ordem || a.c - b.c);
+      // Prefere a que tem nomes de verdade (não só códigos, nem sempre o mesmo nome).
+      const bom = achados.find((a) => {
+        const t = textos(a.coluna);
+        return t.total * 2 >= dados.length && (t.distintos > 1 || dados.length <= 2);
+      });
+      const escolhido = bom || achados.find((a) => textos(a.coluna).total > 0) || achados[0];
+      if (escolhido) return escolhido;
+    }
+
+    // Sem título reconhecido: coluna com terminações de nome empresarial.
+    let melhor = null;
+    const largura = matriz.reduce((m, l) => Math.max(m, l.length), 0);
+    for (let c = 0; c < largura; c++) {
+      if (c === iCnpj) continue;
+      const n = dados.filter((l) => /\b(LTDA|EIRELI|EPP|MEI|ME|SA|S A|CIA)\b/.test(normalizarCabecalho(l[c]))).length;
+      if (!n || n < dados.length * 0.2) continue;
+      if (!melhor || n > melhor.n || (n === melhor.n && Math.abs(c - iCnpj) < Math.abs(melhor.coluna - iCnpj))) {
+        melhor = { n, c: -1, coluna: c, linhaTitulo: -1 };
+      }
+    }
+    return melhor;
+  }
+
+  /**
+   * Descobre onde estão o CNPJ e o nome da empresa.
+   * 1) pelo título da coluna ("CNPJ", "C.N.P.J./C.P.F.", "CNPJ do fornecedor"…), conferindo se há
+   *    CNPJs abaixo dele; 2) se nenhum título servir, pela coluna que tem CNPJs.
+   * Devolve null se não achar. `linha` = -1 quando a lista começa na primeira linha, sem cabeçalho.
+   */
+  function localizarColunas(matriz, maxLinhas) {
+    const limite = Math.min(matriz.length, maxLinhas || 50);
+    const candidatos = [];
+    for (let r = 0; r < limite; r++) {
+      const linha = matriz[r] || [];
+      // Linha com um CNPJ preenchido não é cabeçalho (ex.: "C.N.P.J.: | 04.157.639/0001-36" no topo do relatório).
+      if (linha.some((v) => cnpjDaCelula(v))) continue;
+      for (let c = 0; c < linha.length; c++) {
+        const tipo = tituloCnpj(linha[c]);
+        if (!tipo) continue;
+        const coluna = colunaDosDados(matriz, r, c, (k) => {
+          const s = resumirColuna(matriz, k, r + 1);
+          return s.cnpjs + s.documentos / 1e7;
+        });
+        const { cnpjs, documentos } = resumirColuna(matriz, coluna, r + 1);
+        const titulos = linha.filter((v) => valorCelula(v).trim()).length;
+        candidatos.push({ r, c, coluna, tipo, cnpjs, documentos, titulos });
+      }
+    }
+    // Mais CNPJs abaixo; no empate, título bem em cima dos dados e linha com mais títulos (o cabeçalho
+    // de verdade, e não uma frase como "RELAÇÃO DE FORNECEDORES POR CNPJ"); depois, o primeiro.
+    candidatos.sort(
+      (a, b) =>
+        b.cnpjs - a.cnpjs ||
+        b.documentos - a.documentos ||
+        (b.coluna === b.c) - (a.coluna === a.c) ||
+        b.titulos - a.titulos ||
+        a.r - b.r
+    );
+    // "CNPJ" puro ganha; mas se quase não tiver CNPJs (ex.: sempre o da própria empresa), vale a coluna mais completa.
+    const maximo = candidatos.length ? candidatos[0].cnpjs : 0;
+    let escolhido = null;
+    if (maximo > 0) escolhido = candidatos.find((x) => x.tipo === 2 && x.cnpjs * 2 >= maximo) || candidatos[0];
+
+    let porConteudo = null;
+    if (!escolhido) {
+      const largura = matriz.reduce((m, l) => Math.max(m, (l || []).length), 0);
+      for (let c = 0; c < largura; c++) {
+        const primeira = resumirColuna(matriz, c, 0).primeira;
+        if (primeira < 0) continue;
+        const s = resumirColuna(matriz, c, primeira);
+        if (!s.cnpjs || s.documentos * 2 < s.preenchidas) continue;
+        if (!porConteudo || s.cnpjs > porConteudo.cnpjs) porConteudo = { r: primeira - 1, c: -1, coluna: c, cnpjs: s.cnpjs };
+      }
+      // Um CNPJ só, com título de CNPJ em outro lugar, costuma ser o da empresa no topo do relatório.
+      escolhido = porConteudo && (porConteudo.cnpjs > 1 || !candidatos.length) ? porConteudo : null;
+      // Título existe, mas sem nenhum CNPJ válido (todos inválidos ou só CPFs): usa assim mesmo.
+      if (!escolhido) {
+        escolhido = candidatos.find((x) => x.documentos > 0) || candidatos.find((x) => x.tipo === 2) || candidatos[0] || null;
+      }
+    }
+    if (!escolhido) return null;
+
+    const emp = localizarEmpresa(matriz, escolhido.r, escolhido.coluna);
+    const titulo = (r, c) => (r >= 0 && c >= 0 ? valorCelula(matriz[r][c]).trim() : '');
+    return {
+      linha: escolhido.r,
+      iEmpresa: emp ? emp.coluna : -1,
+      iCnpj: escolhido.coluna,
+      cnpjs: escolhido.cnpjs,
+      tituloCnpj: titulo(escolhido.r, escolhido.c),
+      tituloEmpresa: emp ? titulo(emp.linhaTitulo, emp.c) : '',
+    };
+  }
+
+  /** Linha que é só enfeite do relatório (título repetido a cada página, total, rodapé), e não uma empresa. */
+  function linhaDeRelatorio(empresa, cnpjBruto, topo, tituloDoCnpj) {
+    if (tituloDoCnpj && cnpjBruto === tituloDoCnpj) return true; // cabeçalho repetido
+    if (!empresa) return false;
+    const nome = normalizarCabecalho(empresa);
+    const rotulo = /:\s*$/.test(empresa);
+    // "Empresa: | …" e "C.N.P.J.: | 04.157…": o valor ao lado é do dono do relatório, não da lista.
+    if ((tituloCnpj(empresa) || tituloEmpresa(empresa) >= 0) && (rotulo || topo.has(nome))) return true;
+    if (cnpjBruto.replace(/\D/g, '').length >= 11) return false; // tem documento: é uma linha da lista
+    if (rotulo || (!cnpjBruto && topo.has(nome))) return true;
+    return /^(SUB ?)?TOTA(L|IS)( (GERAL|DE|DO|DA|DOS|DAS|ITENS|REGISTROS)\b.*)?$/.test(nome) && !/\b(LTDA|EIRELI|EPP|ME|SA|S A)\b/.test(nome);
+  }
+
+  /** Acha a lista de empresas na planilha e devolve as linhas com EMPRESA e CNPJ já tratado. */
   function lerPlanilha(XLSX, dados) {
-    const wb = XLSX.read(dados, { type: 'array', cellDates: false });
-    const nomeAba = wb.SheetNames[0];
-    const ws = nomeAba ? wb.Sheets[nomeAba] : null;
-    if (!ws || !ws['!ref']) throw new Error('A primeira aba da planilha está vazia.');
-    const linhaInicial = XLSX.utils.decode_range(ws['!ref']).s.r;
-    const matriz = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: true });
-    const cab = localizarColunas(matriz);
-    if (!cab) {
+    const wb = XLSX.read(corrigirXls(XLSX, dados), { type: 'array', cellDates: false });
+    const abas = [];
+    for (const nome of wb.SheetNames) {
+      const ws = wb.Sheets[nome];
+      if (!ws || !ws['!ref']) continue;
+      const inicio = XLSX.utils.decode_range(ws['!ref']).s;
+      const matriz = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: true });
+      abas.push({ nome, inicio, matriz, cab: localizarColunas(matriz) });
+    }
+    if (!abas.length) throw new Error('A planilha está vazia ou não foi possível ler o conteúdo dela.');
+    // A primeira aba que tiver CNPJs; se nenhuma tiver, a primeira com título de CNPJ.
+    const aba = abas.find((a) => a.cab && a.cab.cnpjs > 0) || abas.find((a) => a.cab);
+    if (!aba) {
       throw new Error(
-        `Não encontrei a coluna "CNPJ" na primeira aba ("${nomeAba}"). ` +
-          'Confira se o cabeçalho tem as colunas EMPRESA e CNPJ, ou use a planilha modelo.'
+        'Não encontrei nenhuma coluna com CNPJ nesta planilha. ' +
+          'Confira se os CNPJs estão em uma coluna só (um por linha), ou use a planilha modelo.'
       );
+    }
+
+    const { matriz, inicio, cab } = aba;
+    const topo = new Set();
+    if (cab.iEmpresa >= 0) {
+      for (let r = 0; r <= cab.linha; r++) topo.add(normalizarCabecalho((matriz[r] || [])[cab.iEmpresa]));
+      topo.delete('');
     }
     const linhas = [];
     const cpfsIgnorados = []; // números das linhas com CPF (pessoa física), que ficam fora do resultado
+    const linhasRelatorio = []; // idem, das linhas de título, total e rodapé
     for (let r = cab.linha + 1; r < matriz.length; r++) {
       const linha = matriz[r] || [];
       const empresa = cab.iEmpresa >= 0 ? valorCelula(linha[cab.iEmpresa]).trim() : '';
       const cnpjBruto = valorCelula(linha[cab.iCnpj]).trim();
       if (!empresa && !cnpjBruto) continue; // linha em branco
-      const linhaExcel = linhaInicial + r + 1;
+      const linhaExcel = inicio.r + r + 1;
+      if (linhaDeRelatorio(empresa, cnpjBruto, topo, cab.tituloCnpj)) {
+        linhasRelatorio.push(linhaExcel);
+        continue;
+      }
       const cpf = classificarCpf(linha[cab.iCnpj]);
       if (cpf === 'cpf') {
         cpfsIgnorados.push(linhaExcel);
@@ -213,7 +499,17 @@
       }
       linhas.push(Object.assign({ linhaExcel, empresa, cnpjBruto, talvezCpf: cpf === 'talvez' }, tratarCnpj(linha[cab.iCnpj])));
     }
-    return { nomeAba, linhas, cpfsIgnorados, temColunaEmpresa: cab.iEmpresa >= 0 };
+    const coluna = (c, titulo) => (c >= 0 ? { letra: XLSX.utils.encode_col(inicio.c + c), titulo } : null);
+    return {
+      nomeAba: aba.nome,
+      linhas,
+      cpfsIgnorados,
+      linhasRelatorio,
+      temColunaEmpresa: cab.iEmpresa >= 0,
+      colunaCnpj: coluna(cab.iCnpj, cab.tituloCnpj),
+      colunaEmpresa: coluna(cab.iEmpresa, cab.tituloEmpresa),
+      outrasAbas: abas.filter((a) => a !== aba && a.cab && a.cab.cnpjs > 0).map((a) => a.nome),
+    };
   }
 
   // ---------------------------------------------------------------- interpretação das APIs

@@ -195,7 +195,7 @@
   <header class="topo">
     <div class="conteudo">
       <h1>Consulta do Simples Nacional em lote</h1>
-      <p>Envie uma planilha com as colunas EMPRESA e CNPJ e receba de volta a situação de cada empresa no Simples Nacional e no SIMEI.</p>
+      <p>Envie uma planilha com os CNPJs das empresas e receba de volta a situação de cada uma no Simples Nacional e no SIMEI.</p>
     </div>
   </header>
 
@@ -214,10 +214,10 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 17v-6"/><path d="m9.5 13.5 2.5-2.5 2.5 2.5"/>
         </svg>
-        <span class="zona-titulo">Arraste a planilha .xlsx para cá</span>
+        <span class="zona-titulo">Arraste a planilha (.xlsx ou .xls) para cá</span>
         <span class="zona-sub">ou clique para escolher o arquivo</span>
       </label>
-      <p class="dica">A primeira aba precisa ter as colunas EMPRESA e CNPJ (em qualquer posição; “CPF/CNPJ” também serve). Linhas com CPF de pessoa física são ignoradas automaticamente. <a href="#" id="modelo">Baixar planilha modelo</a></p>
+      <p class="dica">O site procura sozinho a coluna do CNPJ e a do nome (EMPRESA, Razão Social, Fornecedor…), em qualquer posição, inclusive em relatórios exportados do sistema contábil. Basta ter um CNPJ por linha. Confira no resumo quais colunas foram usadas. Linhas com CPF de pessoa física são ignoradas automaticamente. <a href="#" id="modelo">Baixar planilha modelo</a></p>
       <div id="resumo" class="resumo" hidden></div>
       <div id="erro" class="erro-caixa" role="alert" hidden></div>
     </section>
