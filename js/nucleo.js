@@ -27,6 +27,7 @@
     meiSim: (data) => (data ? `Enquadrado no SIMEI desde ${data}` : 'Enquadrado no SIMEI'),
     meiNao: 'NÃO enquadrado no SIMEI',
     regimeNaoOptante: 'Não optante',
+    regimeMei: 'Não optante (MEI)',
     regimeVerificar: 'Verificar no portal do Simples Nacional',
     cnpjInvalido: 'CNPJ inválido',
     cnpjInvalidoDV: 'CNPJ inválido (dígito verificador)',
@@ -75,6 +76,9 @@
   }
 
   // ---------------------------------------------------------------- CNPJ
+
+  /** Os 8 primeiros caracteres: iguais na matriz e em todas as filiais. */
+  const raizCnpj = (cnpj) => String(cnpj).slice(0, 8);
 
   const PESOS_DV1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
   const PESOS_DV2 = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
@@ -639,6 +643,13 @@
     return { optante, desde: reg.desde, nota };
   }
 
+  // Último dia para optar pelo Regime Regular do IBS/CBS no 1º semestre de 2027 (Manual da Opção, CGSN).
+  // Há novo prazo a cada semestre (março e setembro): atualizar aqui quando a Receita divulgar o próximo.
+  const FIM_DA_OPCAO_IBS_CBS = '2026-10-30';
+
+  /** MEI sem data de saída: não pode optar pelo Regime Regular (Res. CGSN 186/2026, art. 4º). */
+  const meiSemSaida = (mei) => mei.optante && !mei.nota;
+
   function textoRegimeRegular(eventos, regime) {
     const doRegime = (eventos || []).filter((e) => e.regime === regime);
     if (!doRegime.length) return TEXTO.regimeVerificar;
@@ -646,8 +657,49 @@
     return `${ev.texto || 'Opção pelo Regime Regular'}${ev.desde ? ` a partir de ${isoParaBR(ev.desde)}` : ''}`;
   }
 
+  /** Texto da coluna de IBS ou CBS a partir da Consulta Optantes (extensão). */
+  function colunaDaReceita(receita, regime) {
+    const situacao = receita[regime.toLowerCase()];
+    // "Não optante" é a situação de hoje; a opção para o próximo semestre fica só nos eventos futuros.
+    const outro = regime === 'IBS' ? 'CBS' : 'IBS';
+    const eventos = receita.eventosRegime.filter((t) => t.includes(regime) || !t.includes(outro));
+    if (/^n[ãa]o\b/i.test(situacao) && eventos.length) return `Evento futuro: ${eventos.join(' | ')}`;
+    return situacao || TEXTO.regimeVerificar;
+  }
+
+  /** Confere o que veio da extensão. Devolve só os campos esperados, ou null. */
+  function validarReceita(r) {
+    if (!r || typeof r !== 'object' || !/^[0-9A-Z]{12}\d{2}$/.test(r.cnpj) || !Number.isFinite(r.em)) return null;
+    const txt = (v) => (typeof v === 'string' ? v.slice(0, 400) : '');
+    const lista = (v) => (Array.isArray(v) ? v.map(txt).filter(Boolean).slice(0, 10) : []);
+    const s = { cnpj: r.cnpj, em: r.em, eventosLidos: r.eventosLidos === true };
+    for (const k of ['nome', 'simples', 'simei', 'ibs', 'cbs']) s[k] = txt(r[k]);
+    for (const k of ['eventosRegime', 'eventosOutros']) s[k] = lista(r[k]);
+    return s.simples && s.ibs && s.cbs ? s : null;
+  }
+
+  function resultadoDaReceita(receita, consulta) {
+    const obs = [];
+    if (receita.eventosRegime.length) obs.push(`Eventos futuros do IBS/CBS: ${receita.eventosRegime.join(' | ')}`);
+    else if (!receita.eventosLidos) obs.push('Eventos futuros do IBS/CBS não apareceram na página: conferir no portal a opção para 2027');
+    if (receita.eventosOutros.length) obs.push(`Outros eventos futuros: ${receita.eventosOutros.join(' | ')}`);
+    const situacao = normalizarCabecalho(consulta.dados.situacaoCadastral);
+    if (situacao && situacao !== 'ATIVA') obs.push(`Situação cadastral na Receita: ${String(consulta.dados.situacaoCadastral).toUpperCase()}`);
+    obs.push(`Fonte: Consulta Optantes (portal da Receita) – consultado em ${isoParaBR(hojeISO(new Date(receita.em)))}`);
+    return {
+      tipo: 'ok',
+      optanteSimples: /^optante/i.test(receita.simples),
+      simples: receita.simples,
+      simei: receita.simei,
+      ibs: colunaDaReceita(receita, 'IBS'),
+      cbs: colunaDaReceita(receita, 'CBS'),
+      observacao: obs.join('; '),
+    };
+  }
+
   /** Transforma a resposta da consulta nas colunas da planilha de saída. */
   function montarResultado(consulta, hoje) {
+    if (consulta.tipo === 'ok' && consulta.receita) return resultadoDaReceita(consulta.receita, consulta);
     const dia = hoje || hojeISO();
     const diaBR = isoParaBR(dia);
     const vazio = { simples: '', simei: '', ibs: '', cbs: '' };
@@ -672,20 +724,31 @@
         );
       }
       // IBS/CBS: eventos vêm da própria resposta (se a fonte foi a CNPJá) ou da busca extra na CNPJá.
-      const rr = consulta.regimeRegular;
+      const rr =
+        consulta.fonte === 'CNPJá'
+          ? { status: 'ok', eventos: d.eventosRegimeRegular || [], dadosDe: d.atualizadoEm }
+          : consulta.regimeRegular;
       const eventos =
         d.eventosRegimeRegular && d.eventosRegimeRegular.length
           ? d.eventosRegimeRegular
           : rr && rr.status === 'ok'
             ? rr.eventos
             : [];
-      if (sn.optante && rr) {
+      const pulaMei = meiSemSaida(mei) && !eventos.length;
+      if (sn.optante && pulaMei) {
+        obs.push('IBS/CBS: MEI não pode optar pelo Regime Regular; conferir se a empresa sair do SIMEI');
+      } else if (sn.optante && rr) {
         const quando = rr.doCache && rr.consultadoEm ? ` (consultado em ${isoParaBR(rr.consultadoEm)}, reaproveitado)` : '';
         if (rr.status === 'ok') {
+          const dado = rr.dadosDe ? `cadastro atualizado em ${isoParaBR(rr.dadosDe)}` : 'data do cadastro não informada';
+          const antigo =
+            rr.dadosDe && rr.dadosDe <= FIM_DA_OPCAO_IBS_CBS
+              ? `, antes do fim do prazo de opção (${isoParaBR(FIM_DA_OPCAO_IBS_CBS)}): a opção pode não aparecer`
+              : '';
           obs.push(
             eventos.length
-              ? `IBS/CBS: fonte CNPJá${quando}`
-              : `IBS/CBS: nenhuma opção registrada na CNPJá${quando} – conferir no portal`
+              ? `IBS/CBS: fonte CNPJá, ${dado}${quando}`
+              : `IBS/CBS: nenhuma opção registrada na CNPJá, ${dado}${quando}${antigo} – conferir no portal`
           );
         } else if (rr.status === 'fila' || rr.status === 'pendente') {
           obs.push('IBS/CBS: consulta na CNPJá ainda em andamento – conferir no portal');
@@ -710,8 +773,8 @@
         simples: sn.optante ? TEXTO.simplesSim(isoParaBR(sn.desde)) : TEXTO.simplesNao,
         simei: mei.optante ? TEXTO.meiSim(isoParaBR(mei.desde)) : TEXTO.meiNao,
         // Só quem é do Simples pode optar pelo Regime Regular do IBS/CBS.
-        ibs: sn.optante ? textoRegimeRegular(eventos, 'IBS') : TEXTO.regimeNaoOptante,
-        cbs: sn.optante ? textoRegimeRegular(eventos, 'CBS') : TEXTO.regimeNaoOptante,
+        ibs: !sn.optante ? TEXTO.regimeNaoOptante : pulaMei ? TEXTO.regimeMei : textoRegimeRegular(eventos, 'IBS'),
+        cbs: !sn.optante ? TEXTO.regimeNaoOptante : pulaMei ? TEXTO.regimeMei : textoRegimeRegular(eventos, 'CBS'),
         observacao: obs.join('; '),
       };
     }
@@ -910,8 +973,8 @@
       if (!cnpja) return { status: 'falha', motivo: 'CNPJá não configurada' };
       const avisarIbs = avisar || function () {};
       const r = await consultarNaApi(cnpja, cnpj, signal, (ev) => avisarIbs(Object.assign({ finalidade: 'ibscbs' }, ev)));
-      if (r.ok) return { status: 'ok', eventos: r.dados.eventosRegimeRegular || [] };
-      return { status: 'falha', motivo: r.naoEncontrado ? 'CNPJ não encontrado na CNPJá' : r.motivo };
+      if (r.ok) return { status: 'ok', eventos: r.dados.eventosRegimeRegular || [], dadosDe: r.dados.atualizadoEm || '' };
+      return { status: 'falha', naoEncontrado: !!r.naoEncontrado, motivo: r.naoEncontrado ? 'CNPJ não encontrado na CNPJá' : r.motivo };
     }
 
     /**
@@ -929,8 +992,7 @@
         const r = await consultarNaApi(api, cnpj, signal, avisar);
         if (r.ok) {
           const resultado = { tipo: 'ok', fonte: api.nome, dados: r.dados, falhas };
-          const optante = avaliarPeriodo(r.dados.simples, (ctx && ctx.hoje) || hojeISO()).optante;
-          if (ctx && ctx.regimeRegular && api.id !== 'cnpja' && optante) {
+          if (ctx && ctx.regimeRegular && precisaRegimeRegular(resultado, ctx.hoje)) {
             resultado.regimeRegular = await buscarRegimeRegular(cnpj, signal, avisar);
           }
           return resultado;
@@ -953,6 +1015,21 @@
   /** A empresa é optante do Simples HOJE (considerando datas de exclusão)? */
   function optanteHoje(consulta, hoje) {
     return !!(consulta && consulta.tipo === 'ok' && avaliarPeriodo(consulta.dados.simples, hoje || hojeISO()).optante);
+  }
+
+  /**
+   * É preciso buscar o IBS/CBS na CNPJá? Só de quem é optante do Simples hoje, não é MEI
+   * (a não ser que já tenha data para sair do SIMEI) e não veio da própria CNPJá, que já traz os eventos.
+   */
+  function precisaRegimeRegular(consulta, hoje) {
+    const dia = hoje || hojeISO();
+    return optanteSemMei(consulta, dia) && consulta.fonte !== 'CNPJá';
+  }
+
+  /** Optante do Simples hoje e não MEI (ou MEI com data para sair do SIMEI)? */
+  function optanteSemMei(consulta, hoje) {
+    const dia = hoje || hojeISO();
+    return optanteHoje(consulta, dia) && !meiSemSaida(avaliarPeriodo(consulta.dados.mei, dia));
   }
 
   // ---------------------------------------------------------------- resultados guardados
@@ -1015,14 +1092,29 @@
           salvoEm: agora(),
         });
       },
-      lerIbs(cnpj, dias) {
-        const e = ler(`i:${cnpj}`);
+      // O IBS/CBS é guardado pela raiz do CNPJ: vale para a matriz e as filiais.
+      lerIbs(raiz, dias) {
+        const e = ler(`i:${raiz}`);
         if (!valido(e, dias) || e.status !== 'ok') return null;
-        return { status: 'ok', eventos: e.eventos || [], consultadoEm: e.consultadoEm, doCache: true };
+        return { status: 'ok', eventos: e.eventos || [], dadosDe: e.dadosDe || '', consultadoEm: e.consultadoEm, doCache: true };
       },
-      gravarIbs(cnpj, rr) {
+      gravarIbs(raiz, rr) {
         if (!rr || rr.status !== 'ok') return;
-        gravar(`i:${cnpj}`, { status: 'ok', eventos: rr.eventos || [], consultadoEm: rr.consultadoEm, salvoEm: agora() });
+        gravar(`i:${raiz}`, {
+          status: 'ok',
+          eventos: rr.eventos || [],
+          dadosDe: rr.dadosDe || '',
+          consultadoEm: rr.consultadoEm,
+          salvoEm: agora(),
+        });
+      },
+      // Consulta Optantes (extensão): o prazo conta da consulta, não de quando o site recebeu.
+      lerReceita(raiz, dias) {
+        const e = ler(`r:${raiz}`);
+        return valido(e, dias) ? validarReceita(e.dados) : null;
+      },
+      gravarReceita(raiz, dados) {
+        gravar(`r:${raiz}`, { dados, salvoEm: dados.em });
       },
       /** Apaga o que passou do prazo (ou estiver corrompido). */
       podar(dias) {
@@ -1201,6 +1293,10 @@
     interpretarCnpja,
     montarResultado,
     optanteHoje,
+    precisaRegimeRegular,
+    optanteSemMei,
+    raizCnpj,
+    validarReceita,
     esperar,
     criarConsultor,
     criarCache,

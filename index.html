@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
+  <meta name="consulta-simples" content="1">
   <meta name="description" content="Consulta em lote da situação de empresas no Simples Nacional e no SIMEI a partir de uma planilha Excel.">
   <title>Consulta Simples em Lote</title>
   <style>
@@ -225,9 +226,10 @@
     <section class="cartao" aria-labelledby="t2">
       <h2 id="t2"><span class="passo" aria-hidden="true">2</span> Consulte e baixe o resultado</h2>
       <label class="opcao-ibs">
-        <input id="ibsCbs" type="checkbox" checked>
-        <span><b>Buscar IBS/CBS na CNPJá</b> para as optantes do Simples. Roda numa fila própria, em paralelo: o Simples fica pronto antes, mas a CNPJá aceita só 5 consultas por minuto (≈ 12,5 s por optante).
-          Se não houver opção registrada, a coluna continua “Verificar no portal do Simples Nacional”.</span>
+        <input id="ibsCbs" type="checkbox">
+        <span><b>Buscar IBS/CBS na CNPJá</b> para as optantes do Simples (para quem não vai usar a consulta na Receita, abaixo). Roda numa fila própria, em paralelo: o Simples fica pronto antes, mas a CNPJá aceita só 5 consultas por minuto (≈ 12,5 s por empresa).
+          Matriz e filiais são consultadas uma vez só, e os MEIs são pulados, porque não podem optar pelo Regime Regular.
+          Se não houver opção registrada, a coluna continua “Verificar no portal do Simples Nacional” e a Observação mostra de quando é o cadastro da CNPJá.</span>
       </label>
       <div class="acoes">
         <button id="iniciar" class="botao principal" type="button" disabled>Iniciar consulta</button>
@@ -259,6 +261,24 @@
       </div>
     </section>
 
+    <section class="cartao" aria-labelledby="t2b">
+      <h2 id="t2b"><span class="passo" aria-hidden="true">3</span> IBS/CBS direto da Receita</h2>
+      <p class="dica">Depois da consulta do Simples, abre uma janela da Consulta Optantes com o CNPJ já preenchido. Você só aperta <b>Enter</b> (e resolve o captcha, se aparecer): o resultado é anotado na tabela e o próximo CNPJ entra sozinho. Um CNPJ por empresa; MEIs e não optantes ficam de fora.</p>
+      <label class="opcao-ibs" style="margin-top:10px">
+        <input id="receitaTodos" type="checkbox">
+        <span>Incluir MEIs e não optantes (útil para achar quem entra no Simples em 2027)</span>
+      </label>
+      <div class="acoes"><button id="receitaAbrir" class="botao principal" type="button" disabled>Consultar na Receita</button></div>
+      <p id="receitaStatus" class="texto-ibs" aria-live="polite"></p>
+      <details class="opcoes">
+        <summary>Como instalar a extensão (uma vez só)</summary>
+        <p>1. No Chrome, abra <b>chrome://extensions</b> (no Edge, <b>edge://extensions</b>) e ligue o <b>Modo do desenvolvedor</b>.</p>
+        <p>2. Clique em <b>Carregar sem compactação</b> e escolha a pasta <b>extensao</b> deste projeto.</p>
+        <p>3. Fixe o ícone na barra. Com este site aberto, clique no ícone: ele mostra <b>OK</b> quando conecta. Se recarregar a página, clique de novo.</p>
+        <p>Os resultados ficam só neste navegador. O botão “Apagar resultados guardados” também apaga os da extensão, quando conectada.</p>
+      </details>
+    </section>
+
     <section id="cartaoTabela" class="cartao" aria-labelledby="t3" hidden>
       <div class="tabela-cab">
         <h2 id="t3">Resultado</h2>
@@ -286,7 +306,7 @@
 
   <footer class="conteudo">
     <p>A planilha é lida e gerada no seu próprio navegador; só os números de CNPJ são enviados às APIs públicas (Minha Receita; reservas: BrasilAPI e CNPJá). Os resultados reaproveitáveis ficam guardados só neste navegador.</p>
-    <p>Este site não acessa o portal da Receita nem passa por captcha: ele usa as cópias públicas dos dados abertos do CNPJ.</p>
+    <p>Este site usa as cópias públicas dos dados abertos do CNPJ. A consulta no portal da Receita é opcional: roda no seu navegador, pela extensão, e é você quem confirma cada consulta e resolve o captcha.</p>
   </footer>
 
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"

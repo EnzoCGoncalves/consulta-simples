@@ -1,0 +1,110 @@
+/* Guarda a fila e os resultados, abre a janela da Receita e conecta a extensão ao site (só quando você clica no ícone). */
+const URL_CONSULTA = 'https://consopt.www8.receita.fazenda.gov.br/consultaoptantes';
+const HOST = 'consopt.www8.receita.fazenda.gov.br';
+// A cada consulta o portal aumenta este cookie, até o servidor recusar a página (erro 431, tela em branco).
+const COOKIE_QUE_CRESCE = '.AspNetCore.Mvc.CookieTempDataProvider';
+const CNPJ = /^[0-9A-Z]{12}\d{2}$/;
+
+const lerEstado = () => chrome.storage.local.get({ fila: [], indice: 0, rodando: false, janela: null });
+
+async function limparCookie() {
+  const todos = await chrome.cookies.getAll({ domain: HOST });
+  await Promise.all(
+    todos
+      .filter((c) => c.name.startsWith(COOKIE_QUE_CRESCE))
+      .map((c) => chrome.cookies.remove({ url: `https://${c.domain.replace(/^\./, '')}${c.path}`, name: c.name }))
+  );
+}
+
+async function abrirJanela() {
+  const { janela } = await lerEstado();
+  if (janela != null) {
+    try {
+      const [aba] = await chrome.tabs.query({ windowId: janela });
+      if (aba) {
+        await chrome.windows.update(janela, { focused: true });
+        await chrome.tabs.update(aba.id, { url: URL_CONSULTA });
+        return;
+      }
+    } catch (e) {
+      /* a janela não existe mais */
+    }
+  }
+  const w = await chrome.windows.create({ url: 'about:blank', type: 'popup', width: 760, height: 720, focused: true });
+  await chrome.storage.local.set({ janela: w.id }); // antes de carregar o portal, para a página se reconhecer
+  await chrome.tabs.update(w.tabs[0].id, { url: URL_CONSULTA });
+}
+
+async function chavesDeResultado() {
+  const tudo = await chrome.storage.local.get(null);
+  return Object.keys(tudo).filter((k) => k.startsWith('r:')).map((k) => [k, tudo[k]]);
+}
+
+async function tratarSite(msg) {
+  if (msg.tipo === 'iniciar') {
+    const fila = (Array.isArray(msg.fila) ? msg.fila : []).filter((c) => typeof c === 'string' && CNPJ.test(c)).slice(0, 50000);
+    if (!fila.length) return { erro: 'lista vazia' };
+    await chrome.storage.local.set({ fila, indice: 0, rodando: true });
+    await limparCookie();
+    await abrirJanela();
+    return { total: fila.length };
+  }
+  if (msg.tipo === 'situacao') {
+    const e = await lerEstado();
+    return { total: e.fila.length, indice: e.indice, rodando: e.rodando };
+  }
+  if (msg.tipo === 'resultados') return (await chavesDeResultado()).map(([, v]) => v);
+  if (msg.tipo === 'limpar') {
+    await chrome.storage.local.remove((await chavesDeResultado()).map(([k]) => k));
+    await chrome.storage.local.set({ fila: [], indice: 0, rodando: false });
+  }
+  return {};
+}
+
+/** Mensagens da página da Receita: só valem as da janela que a extensão abriu. */
+async function tratarReceita(msg, aba) {
+  const e = await lerEstado();
+  if (!aba || aba.windowId !== e.janela) return { minha: false };
+  const item = e.rodando ? e.fila[e.indice] : null;
+  if (msg.tipo === 'vez') return { minha: true, cnpj: item || null, indice: e.indice, total: e.fila.length };
+  if (msg.tipo === 'cookie') {
+    await limparCookie();
+    return {};
+  }
+  if ((msg.tipo === 'resultado' || msg.tipo === 'pular') && item && msg.cnpj === item) {
+    const indice = e.indice + 1;
+    const novo = { indice, rodando: indice < e.fila.length };
+    if (msg.tipo === 'resultado') novo[`r:${item.slice(0, 8)}`] = Object.assign({}, msg.dados, { cnpj: item, em: Date.now() });
+    await chrome.storage.local.set(novo);
+    await limparCookie();
+    return { cnpj: e.fila[indice] || null, indice, total: e.fila.length };
+  }
+  return { recusado: true };
+}
+
+// Uma mensagem por vez, para duas respostas não mexerem na fila ao mesmo tempo.
+let corrente = Promise.resolve();
+chrome.runtime.onMessage.addListener((msg, sender, responder) => {
+  const daReceita = !!(sender.url && sender.url.startsWith(`https://${HOST}/`));
+  corrente = corrente
+    .then(() => (daReceita ? tratarReceita(msg || {}, sender.tab) : tratarSite(msg || {})))
+    .then(responder, (e) => responder({ erro: String((e && e.message) || e) }));
+  return true;
+});
+
+chrome.windows.onRemoved.addListener(async (id) => {
+  const { janela } = await lerEstado();
+  if (id === janela) await chrome.storage.local.set({ janela: null, rodando: false });
+});
+
+chrome.action.onClicked.addListener(async (aba) => {
+  let ok = false;
+  try {
+    const [r] = await chrome.scripting.executeScript({ target: { tabId: aba.id }, files: ['ponte.js'] });
+    ok = !!(r && r.result);
+  } catch (e) {
+    ok = false;
+  }
+  chrome.action.setBadgeBackgroundColor({ color: ok ? '#2e7d32' : '#c62828' });
+  chrome.action.setBadgeText({ tabId: aba.id, text: ok ? 'OK' : '?' });
+});

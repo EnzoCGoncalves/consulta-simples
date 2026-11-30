@@ -32,6 +32,9 @@
     cartaoTabela: $('cartaoTabela'),
     contagem: $('contagem'),
     corpo: $('corpo'),
+    receitaStatus: $('receitaStatus'),
+    receitaAbrir: $('receitaAbrir'),
+    receitaTodos: $('receitaTodos'),
   };
 
   function abrirArmazenamento() {
@@ -51,8 +54,12 @@
     linhas: [], // uma por linha da planilha
     unicos: [], // CNPJs válidos sem repetição, na ordem em que aparecem
     porCnpj: new Map(), // cnpj → linhas da planilha com esse CNPJ
+    porRaiz: new Map(), // raiz do CNPJ → CNPJs da mesma empresa (matriz primeiro)
     consultas: new Map(), // cnpj → resposta da consulta principal (Simples/SIMEI)
-    ibs: new Map(), // cnpj → situação da busca de IBS/CBS na CNPJá
+    ibs: new Map(), // raiz do CNPJ → situação da busca de IBS/CBS na CNPJá
+    receita: new Map(), // raiz do CNPJ → resultado da Consulta Optantes (extensão)
+    extensao: null, // { total, indice, rodando } quando a extensão está conectada
+    abertaEm: Date.now(),
     rodando: false,
     faseSimples: false, // true enquanto a consulta principal está em andamento
     executou: false,
@@ -64,6 +71,7 @@
 
   const MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
   const INTERVALO_CNPJA_MS = 12500;
+  const MAX_TENTATIVAS_POR_EMPRESA = 3; // CNPJs da mesma empresa a tentar se a CNPJá não achar o primeiro
 
   // ------------------------------------------------------------ utilidades
 
@@ -153,8 +161,10 @@
     estado.linhas = lido.linhas.map((l) => Object.assign({}, l, { tr: null, consultando: false }));
     estado.unicos = [];
     estado.porCnpj = new Map();
+    estado.porRaiz = new Map();
     estado.consultas = new Map();
     estado.ibs = new Map();
+    estado.receita = new Map();
     estado.executou = false;
     estado.cancelado = false;
 
@@ -166,6 +176,20 @@
       }
       estado.porCnpj.get(l.cnpj).push(l);
     }
+    for (const c of estado.unicos) {
+      const raiz = N.raizCnpj(c);
+      if (!estado.porRaiz.has(raiz)) estado.porRaiz.set(raiz, []);
+      if (c.slice(8, 12) === '0001') estado.porRaiz.get(raiz).unshift(c);
+      else estado.porRaiz.get(raiz).push(c);
+    }
+    const dias = diasReaproveitar();
+    if (dias > 0) {
+      for (const raiz of estado.porRaiz.keys()) {
+        const r = estado.cache.lerReceita(raiz, dias);
+        if (r) estado.receita.set(raiz, r);
+      }
+    }
+    if (estado.extensao) falarComExtensao({ tipo: 'tudo' });
 
     const invalidos = estado.linhas.filter((l) => !l.valido).length;
     const validos = estado.linhas.length - invalidos;
@@ -217,10 +241,10 @@
 
   // ------------------------------------------------------------ o que falta consultar
 
+  /** A empresa deste CNPJ (matriz e filiais contam como uma só) ainda precisa do IBS/CBS? */
   function precisaIbs(cnpj) {
-    const c = estado.consultas.get(cnpj);
-    if (!c || c.tipo !== 'ok' || c.fonte === 'CNPJá' || !N.optanteHoje(c)) return false; // CNPJá já trouxe os eventos
-    const s = estado.ibs.get(cnpj);
+    if (!N.precisaRegimeRegular(estado.consultas.get(cnpj)) || estado.receita.has(N.raizCnpj(cnpj))) return false;
+    const s = estado.ibs.get(N.raizCnpj(cnpj));
     return !s || s.status === 'falha' || s.status === 'cancelado';
   }
 
@@ -231,8 +255,65 @@
     });
   }
 
+  /** Raízes dos CNPJs (uma por empresa). */
   function pendentesIbs() {
-    return el.ibsCbs.checked ? estado.unicos.filter(precisaIbs) : [];
+    return el.ibsCbs.checked ? [...new Set(estado.unicos.filter(precisaIbs).map(N.raizCnpj))] : [];
+  }
+
+  // ------------------------------------------------------------ Consulta Optantes (extensão)
+
+  function falarComExtensao(dados) {
+    const destino = window.location.protocol === 'file:' ? '*' : window.location.origin;
+    window.postMessage(Object.assign({ canal: 'consulta-simples-site' }, dados), destino);
+  }
+
+  /** Um CNPJ por empresa (matriz, se estiver na planilha) que ainda não foi consultado na Receita. */
+  function pendentesReceita() {
+    const todos = el.receitaTodos.checked;
+    const lista = [];
+    for (const [raiz, cnpjs] of estado.porRaiz) {
+      if (estado.receita.has(raiz)) continue;
+      const serve = (c) => {
+        const r = estado.consultas.get(c);
+        return !!r && r.tipo === 'ok' && (todos || N.optanteSemMei(r));
+      };
+      if (cnpjs.some(serve)) lista.push(cnpjs[0]);
+    }
+    return lista;
+  }
+
+  function atualizarReceita() {
+    const pend = estado.faseSimples ? [] : pendentesReceita();
+    const x = estado.extensao;
+    const feitas = [...estado.porRaiz.keys()].filter((r) => estado.receita.has(r)).length;
+    const anotadas = feitas ? ` ${feitas} ${feitas === 1 ? 'empresa anotada' : 'empresas anotadas'}.` : '';
+    let t;
+    if (!x) t = 'Extensão não conectada. Com a extensão instalada, clique no ícone dela nesta aba.';
+    else if (x.rodando) t = `Janela da Receita aberta: ${x.indice} de ${x.total}. Aperte Enter a cada CNPJ.`;
+    else if (!estado.executou || estado.faseSimples) t = 'Extensão conectada. Primeiro faça a consulta do Simples acima.';
+    else if (pend.length) t = `Extensão conectada. ${pend.length} ${pend.length === 1 ? 'empresa' : 'empresas'} para consultar.`;
+    else t = 'Extensão conectada. Nada pendente.';
+    el.receitaStatus.textContent = t + anotadas;
+    el.receitaAbrir.disabled = !x || !pend.length;
+    el.receitaAbrir.textContent = feitas || (x && x.rodando) ? `Continuar na Receita (${pend.length})` : `Consultar na Receita (${pend.length})`;
+  }
+
+  function receberDaExtensao(lista) {
+    const dias = diasReaproveitar();
+    for (const bruto of Array.isArray(lista) ? lista : []) {
+      const r = N.validarReceita(bruto);
+      if (!r) continue;
+      // Resultado antigo guardado na extensão só vale dentro do prazo de reaproveitamento.
+      if (r.em < estado.abertaEm && Date.now() - r.em >= dias * 24 * 60 * 60 * 1000) continue;
+      const raiz = N.raizCnpj(r.cnpj);
+      const atual = estado.receita.get(raiz);
+      if (atual && atual.em >= r.em) continue;
+      estado.cache.gravarReceita(raiz, r);
+      if (!estado.porRaiz.has(raiz)) continue;
+      estado.receita.set(raiz, r);
+      if (estado.linhas.length) atualizarLinhasDaEmpresa(raiz);
+    }
+    atualizarBotoes();
   }
 
   // ------------------------------------------------------------ tabela
@@ -240,7 +321,9 @@
   function resultadoDe(cnpj) {
     const c = estado.consultas.get(cnpj);
     if (!c) return null;
-    const rr = estado.ibs.get(cnpj);
+    const receita = estado.receita.get(N.raizCnpj(cnpj));
+    if (receita && c.tipo === 'ok') return N.montarResultado(Object.assign({}, c, { receita }));
+    const rr = estado.ibs.get(N.raizCnpj(cnpj));
     return N.montarResultado(rr ? Object.assign({}, c, { regimeRegular: rr }) : c);
   }
 
@@ -256,7 +339,7 @@
       if (iguais.length > 1) obs.push(`CNPJ repetido na planilha (linhas ${iguais.map((x) => x.linhaExcel).join(', ')})`);
       if (r) {
         cols = [r.simples, r.simei, r.ibs, r.cbs];
-        const s = estado.ibs.get(l.cnpj);
+        const s = !estado.receita.has(N.raizCnpj(l.cnpj)) && N.precisaRegimeRegular(estado.consultas.get(l.cnpj)) && estado.ibs.get(N.raizCnpj(l.cnpj));
         if (paraTela && estado.rodando && s && (s.status === 'fila' || s.status === 'pendente')) {
           cols[2] = cols[3] = s.status === 'pendente' ? 'Buscando na CNPJá…' : 'Na fila da CNPJá…';
         }
@@ -276,7 +359,7 @@
   function classeValor(texto) {
     if (/^(Optante|Enquadrado|Opção)/.test(texto)) return 'sim';
     if (/^(NÃO|Não optante)/.test(texto)) return 'nao';
-    if (/^Verificar/.test(texto)) return 'atencao';
+    if (/^(Verificar|Evento futuro)/.test(texto)) return 'atencao';
     if (/^(Buscando|Na fila)/.test(texto)) return 'aguardando';
     return '';
   }
@@ -314,6 +397,10 @@
 
   function atualizarLinhasDoCnpj(cnpj) {
     for (const l of estado.porCnpj.get(cnpj) || []) atualizarLinhaTabela(l);
+  }
+
+  function atualizarLinhasDaEmpresa(raiz) {
+    for (const c of estado.porRaiz.get(raiz) || []) atualizarLinhasDoCnpj(c);
   }
 
   function renderizarTabela() {
@@ -356,6 +443,7 @@
     for (const c of [el.ibsCbs, el.simultaneas, el.reaproveitar, el.arquivo]) c.disabled = estado.rodando;
     el.zona.classList.toggle('bloqueada', estado.rodando);
     atualizarInfoCache();
+    atualizarReceita();
   }
 
   // ------------------------------------------------------------ progresso
@@ -372,7 +460,7 @@
     if (estado.rodando) return;
     const comIbs = el.ibsCbs.checked;
     const filaSimples = pendentesSimples();
-    const filaIbs = pendentesIbs(); // optantes já consultadas que ainda não têm o IBS/CBS
+    const filaIbs = pendentesIbs(); // empresas (raiz do CNPJ) optantes que ainda não têm o IBS/CBS
     if (!filaSimples.length && !filaIbs.length) return;
 
     const dias = diasReaproveitar();
@@ -402,7 +490,7 @@
     estado.controle = new AbortController();
     const signal = estado.controle.signal;
     signal.addEventListener('abort', acordarIbs);
-    for (const c of filaIbs) estado.ibs.set(c, { status: 'fila' });
+    for (const raiz of filaIbs) estado.ibs.set(raiz, { status: 'fila' });
     estado.cache.podar(dias);
     for (const l of estado.linhas) if (l.tr) atualizarLinhaTabela(l);
     mostrarErro('');
@@ -437,7 +525,7 @@
       let t;
       if (!ibsTotal) t = estado.faseSimples ? 'IBS/CBS na CNPJá: aguardando encontrar optantes do Simples…' : 'IBS/CBS na CNPJá: nenhuma optante para consultar.';
       else {
-        t = `IBS/CBS na CNPJá: ${ibsFeitos} de ${ibsTotal} ${ibsTotal === 1 ? 'optante' : 'optantes'}`;
+        t = `IBS/CBS na CNPJá: ${ibsFeitos} de ${ibsTotal} ${ibsTotal === 1 ? 'empresa optante' : 'empresas optantes'}`;
         if (estado.faseSimples) t += ibsTotal === 1 ? ' encontrada até agora' : ' encontradas até agora';
       }
       if (restantes > 0) t += ` (faltam ≈ ${formatarDuracao(restantes * INTERVALO_CNPJA_MS)})`;
@@ -474,8 +562,10 @@
 
     function enfileirarIbs(cnpj) {
       if (!comIbs || !precisaIbs(cnpj)) return;
-      estado.ibs.set(cnpj, { status: 'fila' });
-      filaIbs.push(cnpj);
+      const raiz = N.raizCnpj(cnpj);
+      if (estado.ibs.has(raiz)) return; // outra filial já passou por aqui (mesmo que tenha falhado nesta rodada)
+      estado.ibs.set(raiz, { status: 'fila' });
+      filaIbs.push(raiz);
       ibsTotal++;
       acordarIbs();
     }
@@ -523,23 +613,34 @@
       }
     }
 
-    async function processarIbs(cnpj) {
-      let rr = dias > 0 ? estado.cache.lerIbs(cnpj, dias) : null;
+    async function processarIbs(raiz) {
+      if (estado.receita.has(raiz)) {
+        // a Receita já respondeu pela extensão enquanto esta empresa esperava a vez
+        estado.ibs.delete(raiz);
+        ibsFeitos++;
+        progressoIbs();
+        return;
+      }
+      let rr = dias > 0 ? estado.cache.lerIbs(raiz, dias) : null;
       if (!rr) {
-        estado.ibs.set(cnpj, { status: 'pendente' });
-        atualizarLinhasDoCnpj(cnpj);
+        estado.ibs.set(raiz, { status: 'pendente' });
+        atualizarLinhasDaEmpresa(raiz);
         try {
-          rr = await estado.consultor.buscarRegimeRegular(cnpj, { signal, avisar: avisoIbs });
+          // Basta um CNPJ por empresa; tenta outro da planilha só se a CNPJá não achar o primeiro.
+          for (const cnpj of estado.porRaiz.get(raiz).slice(0, MAX_TENTATIVAS_POR_EMPRESA)) {
+            rr = await estado.consultor.buscarRegimeRegular(cnpj, { signal, avisar: avisoIbs });
+            if (!rr.naoEncontrado) break;
+          }
         } catch (e) {
           if (e && e.name === 'AbortError') throw e;
           rr = { status: 'falha', motivo: e && e.message ? e.message : 'erro inesperado' };
         }
         rr.consultadoEm = N.hojeISO();
-        estado.cache.gravarIbs(cnpj, rr);
+        estado.cache.gravarIbs(raiz, rr);
       }
-      estado.ibs.set(cnpj, rr);
+      estado.ibs.set(raiz, rr);
       ibsFeitos++;
-      atualizarLinhasDoCnpj(cnpj);
+      atualizarLinhasDaEmpresa(raiz);
       progressoIbs();
     }
 
@@ -593,7 +694,7 @@
     } catch (e) {
       if (!e || e.name !== 'AbortError') throw e;
       estado.cancelado = true;
-      for (const [c, s] of estado.ibs) if (s.status === 'fila' || s.status === 'pendente') estado.ibs.set(c, { status: 'cancelado' });
+      for (const [raiz, s] of estado.ibs) if (s.status === 'fila' || s.status === 'pendente') estado.ibs.set(raiz, { status: 'cancelado' });
       for (const l of estado.linhas) if (l.tr) atualizarLinhaTabela(l);
       const ok = total - pendentesSimples().length;
       el.textoProgresso.textContent =
@@ -678,8 +779,26 @@
   el.baixar.addEventListener('click', baixarResultado);
   el.modelo.addEventListener('click', baixarModelo);
   el.ibsCbs.addEventListener('change', atualizarBotoes);
+  el.receitaTodos.addEventListener('change', atualizarReceita);
+  el.receitaAbrir.addEventListener('click', () => {
+    const fila = pendentesReceita();
+    if (estado.extensao && fila.length) falarComExtensao({ tipo: 'iniciar', fila });
+  });
+  window.addEventListener('message', (ev) => {
+    const m = ev.data;
+    if (ev.source !== window || !m || m.canal !== 'consulta-simples-extensao') return;
+    if (m.tipo === 'situacao' && m.situacao) {
+      estado.extensao = m.situacao;
+      atualizarReceita();
+    } else if (m.tipo === 'resultados') {
+      receberDaExtensao(m.resultados);
+    } else if (m.tipo === 'erro') {
+      mostrarErro(`Extensão: ${m.erro}`);
+    }
+  });
   el.limparCache.addEventListener('click', () => {
     estado.cache.limpar();
+    falarComExtensao({ tipo: 'limpar' });
     atualizarInfoCache();
     el.infoCache.textContent = 'Resultados guardados apagados.';
   });
