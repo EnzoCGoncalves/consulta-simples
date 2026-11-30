@@ -154,6 +154,52 @@
     return dvCnpjValido(d.padStart(14, '0')) ? 'talvez' : 'cpf';
   }
 
+  /** CEI (e CNO, mesmo formato): 12 dígitos, o último é o verificador. */
+  function ceiValido(cei) {
+    if (!/^\d{12}$/.test(cei) || /^(\d)\1{11}$/.test(cei)) return false;
+    const pesos = [7, 4, 1, 8, 5, 2, 1, 6, 3, 7, 4];
+    const soma = pesos.reduce((s, p, i) => s + p * Number(cei[i]), 0);
+    const resto = ((soma % 10) + (Math.floor(soma / 10) % 10)) % 10;
+    return (10 - resto) % 10 === Number(cei[11]);
+  }
+
+  /** CAEPF: 14 dígitos. Os verificadores são os do CNPJ somados a 12, então nunca vale também como CNPJ. */
+  function caepfValido(caepf) {
+    if (!/^\d{14}$/.test(caepf) || /^0{9}/.test(caepf)) return false;
+    const base = caepf.slice(0, 12);
+    const dv1 = digitoVerificador(base, PESOS_DV1);
+    const dv2 = digitoVerificador(base + dv1, PESOS_DV2);
+    return (dv1 * 10 + dv2 + 12) % 100 === Number(caepf.slice(12));
+  }
+
+  /**
+   * Documento que não é CNPJ e deve ser ignorado: 'CPF', 'CEI/CNO' ou 'CAEPF'. Senão ''.
+   * `comZeros` = a coluna guarda os zeros iniciais (há CNPJs como "01352926000109"); então um texto de
+   * 11 ou 12 dígitos não é um CNPJ que perdeu zeros.
+   */
+  function documentoIgnorado(valor, comZeros) {
+    const texto = valorCelula(valor).trim();
+    const digitos = texto.replace(/\D/g, '');
+    if (!digitos) return '';
+    const rotulo = /^(CPF|CEI|CNO|CAEPF)\b(?!.*CNPJ)/.exec(normalizarCabecalho(texto.replace(/([A-Z])\./gi, '$1')));
+    if (rotulo) return rotulo[1] === 'CEI' || rotulo[1] === 'CNO' ? 'CEI/CNO' : rotulo[1];
+    const cpf = classificarCpf(valor);
+    if (cpf === 'cpf') return 'CPF';
+    if (/[A-Za-z]/.test(texto)) return '';
+    if (/^\d{2}\.\d{3}\.\d{5}\/\d{2}$/.test(texto)) return 'CEI/CNO';
+    if (/^\d{3}\.\d{3}\.\d{3}\/\d{3}-\d{2}$/.test(texto)) return 'CAEPF';
+    if (digitos.length > 14) return '';
+    const zerosCertos = comZeros && typeof valor === 'string';
+    if (zerosCertos && cpf === 'talvez' && digitos.length === 11) return 'CPF';
+    if (zerosCertos && digitos.length === 12 && ceiValido(digitos)) return 'CEI/CNO';
+    const cnpj = digitos.padStart(14, '0');
+    if (dvCnpjValido(cnpj)) return '';
+    if (digitos.length === 12 && ceiValido(digitos)) return 'CEI/CNO';
+    if (digitos.length >= 11 && caepfValido(cnpj)) return 'CAEPF';
+    if (/^\d{14}$/.test(digitos) && cnpj.startsWith('000') && cpfValido(cnpj.slice(3))) return 'CPF'; // CPF completado com zeros
+    return '';
+  }
+
   /** 36515322000110 → 36.515.322/0001-10 (só para exibir). */
   function formatarCnpj(cnpj) {
     return /^[0-9A-Z]{12}[0-9]{2}$/.test(cnpj || '')
@@ -286,7 +332,7 @@
       preenchidas++;
       const cnpj = cnpjDaCelula(valor);
       if (cnpj) cnpjs.add(cnpj);
-      if (cnpj || (texto.length >= 11 && classificarCpf(valor))) {
+      if (cnpj || (texto.length >= 11 && documentoIgnorado(valor))) {
         documentos++;
         if (primeira < 0) primeira = r;
       }
@@ -480,7 +526,11 @@
       topo.delete('');
     }
     const linhas = [];
-    const cpfsIgnorados = []; // números das linhas com CPF (pessoa física), que ficam fora do resultado
+    const ignorados = []; // { linha, tipo } dos CPFs, CEIs e CAEPFs, que ficam fora do resultado
+    const comZeros = matriz.some((l) => {
+      const v = l[cab.iCnpj];
+      return typeof v === 'string' && /^0\d{13}$/.test(v.trim()) && dvCnpjValido(v.trim());
+    });
     const linhasRelatorio = []; // idem, das linhas de título, total e rodapé
     for (let r = cab.linha + 1; r < matriz.length; r++) {
       const linha = matriz[r] || [];
@@ -492,18 +542,19 @@
         linhasRelatorio.push(linhaExcel);
         continue;
       }
-      const cpf = classificarCpf(linha[cab.iCnpj]);
-      if (cpf === 'cpf') {
-        cpfsIgnorados.push(linhaExcel);
+      const tipo = documentoIgnorado(linha[cab.iCnpj], comZeros);
+      if (tipo) {
+        ignorados.push({ linha: linhaExcel, tipo });
         continue;
       }
-      linhas.push(Object.assign({ linhaExcel, empresa, cnpjBruto, talvezCpf: cpf === 'talvez' }, tratarCnpj(linha[cab.iCnpj])));
+      const talvezCpf = classificarCpf(linha[cab.iCnpj]) === 'talvez';
+      linhas.push(Object.assign({ linhaExcel, empresa, cnpjBruto, talvezCpf }, tratarCnpj(linha[cab.iCnpj])));
     }
     const coluna = (c, titulo) => (c >= 0 ? { letra: XLSX.utils.encode_col(inicio.c + c), titulo } : null);
     return {
       nomeAba: aba.nome,
       linhas,
-      cpfsIgnorados,
+      ignorados,
       linhasRelatorio,
       temColunaEmpresa: cab.iEmpresa >= 0,
       colunaCnpj: coluna(cab.iCnpj, cab.tituloCnpj),
@@ -1139,6 +1190,9 @@
     dvCnpjValido,
     cpfValido,
     classificarCpf,
+    ceiValido,
+    caepfValido,
+    documentoIgnorado,
     tratarCnpj,
     formatarCnpj,
     localizarColunas,

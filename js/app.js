@@ -136,8 +136,8 @@
       const lido = N.lerPlanilha(window.XLSX, dados);
       if (!lido.linhas.length) {
         throw new Error(
-          lido.cpfsIgnorados.length
-            ? `A planilha só tem CPFs (${lido.cpfsIgnorados.length}), que são ignorados. Não há CNPJ para consultar.`
+          lido.ignorados.length
+            ? `A planilha só tem CPF, CEI ou CAEPF (${lido.ignorados.length}), que são ignorados. Não há CNPJ para consultar.`
             : 'A planilha não tem nenhuma linha preenchida abaixo do cabeçalho.'
         );
       }
@@ -188,12 +188,13 @@
     ];
     if (repetidos) itens.push(`${repetidos} ${plural(repetidos, 'repetido (consultado uma vez só)', 'repetidos (consultados uma vez só)')}`);
     if (invalidos) itens.push(`${invalidos} ${plural(invalidos, 'CNPJ inválido (não será consultado)', 'CNPJs inválidos (não serão consultados)')}`);
-    const cpfs = lido.cpfsIgnorados || [];
-    if (cpfs.length) {
-      const quais = cpfs.length > 15 ? `${cpfs.slice(0, 15).join(', ')}…` : cpfs.join(', ');
+    for (const tipo of ['CPF', 'CEI/CNO', 'CAEPF']) {
+      const quem = lido.ignorados.filter((i) => i.tipo === tipo).map((i) => i.linha);
+      if (!quem.length) continue;
+      const quais = quem.length > 15 ? `${quem.slice(0, 15).join(', ')}…` : quem.join(', ');
       itens.push(
-        `${cpfs.length} ${plural(cpfs.length, 'CPF (pessoa física) ignorado', 'CPFs (pessoa física) ignorados')} — ` +
-          `${plural(cpfs.length, 'linha', 'linhas')} ${quais}; não ${plural(cpfs.length, 'entra', 'entram')} no resultado`
+        `${quem.length} ${tipo} ${plural(quem.length, 'ignorado', 'ignorados')} — ` +
+          `${plural(quem.length, 'linha', 'linhas')} ${quais}; não ${plural(quem.length, 'entra', 'entram')} no resultado`
       );
     }
     const talvez = estado.linhas.filter((l) => l.talvezCpf).length;
