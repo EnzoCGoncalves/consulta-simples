@@ -742,9 +742,18 @@
     if (situacao && situacao !== 'ATIVA') obs.push(`Situação cadastral na Receita: ${String(cadastral).toUpperCase()}`);
     const dia = hojeISO(new Date(receita.em));
     obs.push(`Fonte: Consulta Optantes (portal da Receita) – consultado em ${isoParaBR(dia)}${dia === hojeISO() ? '' : ' (resultado reaproveitado)'}`);
+    const optanteSimples = /^optante/i.test(receita.simples);
+    const mei = /^enquadrad/i.test(receita.simei);
+    // Motivo para conferir antes de classificar no relatório (vazio = pode classificar).
+    let alerta = '';
+    if (receita.eventosOutros.length || (!optanteSimples && receita.eventosRegime.length)) alerta = 'Outro evento futuro na Receita';
+    else if (avisoReceita && !mei) alerta = 'Eventos futuros não apareceram na página';
     return {
       tipo: 'ok',
-      optanteSimples: /^optante/i.test(receita.simples),
+      optanteSimples,
+      mei,
+      alerta,
+      cadastral,
       simples: receita.simples,
       simei: receita.simei,
       ibs: colunaDaReceita(receita, 'IBS'),
@@ -809,6 +818,9 @@
       return {
         tipo: 'ok',
         optanteSimples: sn.optante,
+        mei: mei.optante,
+        alerta: sn.optante && sn.nota && sn.nota.tipo === 'prevista' ? 'Exclusão do Simples prevista' : '',
+        cadastral: d.situacaoCadastral || '',
         simples: sn.optante ? TEXTO.simplesSim(isoParaBR(sn.desde)) : TEXTO.simplesNao,
         simei: mei.optante ? TEXTO.meiSim(isoParaBR(mei.desde)) : TEXTO.meiNao,
         // Só quem é do Simples pode optar pelo Regime Regular do IBS/CBS.
@@ -1253,10 +1265,6 @@
     return formatarXlsx(JSZip, bruto, o.colunaTexto);
   }
 
-  function nomeArquivoResultado(d) {
-    return `consulta_simples_${hojeISO(d)}.xlsx`;
-  }
-
   return {
     COLUNAS_SAIDA,
     TEXTO,
@@ -1287,6 +1295,5 @@
     criarCache,
     gerarXlsx,
     formatarXlsx,
-    nomeArquivoResultado,
   };
 });

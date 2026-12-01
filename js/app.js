@@ -3,6 +3,7 @@
   'use strict';
 
   const N = window.Nucleo;
+  const R = window.Relatorio;
   const $ = (id) => document.getElementById(id);
   const el = {
     zona: $('zona'),
@@ -23,6 +24,10 @@
     barraTrilho: $('barraTrilho'),
     textoProgresso: $('textoProgresso'),
     detalhe: $('detalhe'),
+    cartaoRelatorio: $('cartaoRelatorio'),
+    relTotal: $('relTotal'),
+    relGrupos: $('relGrupos'),
+    relAviso: $('relAviso'),
     cartaoTabela: $('cartaoTabela'),
     contagem: $('contagem'),
     corpo: $('corpo'),
@@ -63,6 +68,7 @@
     faseSimples: false, // true enquanto a consulta principal está em andamento
     executou: false,
     cancelado: false,
+    filtro: '', // grupo do relatório mostrado na tabela ('' = todos)
     controle: null,
     consultor: N.criarConsultor(), // um só por página: guarda o horário da próxima vez da CNPJá
     cache: N.criarCache(abrirArmazenamento()),
@@ -163,6 +169,7 @@
     estado.receita = new Map();
     estado.executou = false;
     estado.cancelado = false;
+    estado.filtro = '';
 
     for (const l of estado.linhas) {
       if (!l.valido) continue;
@@ -285,7 +292,7 @@
     if (!x) t = 'Extensão não conectada. Com a extensão instalada, clique no ícone dela nesta aba.';
     else if (rodando) t = `Janela da Receita aberta: ${x.indice} de ${x.total}. Clique em Consultar ou aperte Enter a cada CNPJ.`;
     else if (pend.size) t = `Extensão conectada. ${pend.size} ${pend.size === 1 ? 'empresa' : 'empresas'} para verificar.`;
-    else t = 'Verificação concluída. A tabela de cima já está atualizada; é só baixar a planilha.';
+    else t = 'Verificação concluída. A tabela de cima já está atualizada; é só baixar o relatório.';
     el.receitaStatus.textContent = t;
     el.receitaAbrir.disabled = !x || !pend.size;
     el.receitaAbrir.textContent = `${feitas || rodando ? 'Continuar' : 'Iniciar'} Verificação Semi-Manual${pend.size ? ` (${pend.size})` : ''}`;
@@ -456,6 +463,79 @@
     el.contagem.textContent = partes.length ? `${partes.join(' · ')} (por CNPJ)` : '';
   }
 
+  // ------------------------------------------------------------ relatório
+
+  /** Um item por CNPJ (as repetidas contam uma vez) e um por linha com CNPJ inválido. */
+  function itensDoRelatorio() {
+    const itens = estado.unicos.map((cnpj) => {
+      const linhas = estado.porCnpj.get(cnpj);
+      const c = estado.consultas.get(cnpj);
+      const receita = estado.receita.get(N.raizCnpj(cnpj));
+      const daPlanilha = linhas.find((l) => l.empresa);
+      return {
+        valido: true,
+        cnpj,
+        nome: (daPlanilha && daPlanilha.empresa) || (c && c.dados && c.dados.razaoSocial) || (receita && receita.nome) || '',
+        linhas: linhas.map((l) => l.linhaExcel),
+        resultado: resultadoDe(cnpj),
+        observacao: valoresSaida(linhas[0])[6],
+      };
+    });
+    for (const l of estado.linhas) {
+      if (!l.valido) itens.push({ valido: false, nome: l.empresa, cnpjBruto: l.cnpjBruto, linhas: [l.linhaExcel], resultado: null, observacao: l.erro });
+    }
+    return itens;
+  }
+
+  /** Os grupos na tela: quantos fornecedores em cada um; clicar mostra só o grupo na tabela. */
+  function atualizarRelatorio() {
+    const pronto = !el.baixar.disabled;
+    el.cartaoRelatorio.hidden = !pronto;
+    if (!pronto) estado.filtro = '';
+    const grupoDaLinha = new Map();
+    if (pronto) {
+      const itens = itensDoRelatorio();
+      const total = Object.fromEntries(R.GRUPOS.map((g) => [g.id, 0]));
+      for (const i of itens) {
+        const grupo = i.valido ? R.classificar(i.resultado).grupo : 'conferir';
+        total[grupo]++;
+        for (const n of i.linhas) grupoDaLinha.set(n, grupo);
+      }
+      if (estado.filtro && !total[estado.filtro]) estado.filtro = '';
+      el.relTotal.textContent = `${itens.length} ${itens.length === 1 ? 'fornecedor' : 'fornecedores'} (um por CNPJ)`;
+      el.relAviso.textContent = total.conferir
+        ? `${total.conferir} ainda ${total.conferir === 1 ? 'precisa' : 'precisam'} de conferência. As que estão sem resposta de IBS e CBS se resolvem na Verificação Semi-Manual abaixo.`
+        : 'Todos os fornecedores estão classificados.';
+      const opcoes = [{ id: '', nome: 'Todos', n: itens.length }].concat(R.GRUPOS.map((g) => ({ id: g.id, nome: g.nome, n: total[g.id] })));
+      const focado = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.grupo : undefined;
+      el.relGrupos.replaceChildren(
+        ...opcoes.map((g) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'rel-grupo';
+          b.dataset.grupo = g.id;
+          b.disabled = !g.n;
+          b.setAttribute('aria-pressed', String(estado.filtro === g.id));
+          const nome = document.createElement('span');
+          nome.textContent = g.nome;
+          const n = document.createElement('strong');
+          n.textContent = g.n.toLocaleString('pt-BR');
+          const pct = document.createElement('small');
+          pct.textContent = itens.length ? `${((g.n / itens.length) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%` : '';
+          b.append(nome, n, pct);
+          b.addEventListener('click', () => {
+            estado.filtro = g.id;
+            atualizarRelatorio();
+          });
+          return b;
+        })
+      );
+      const voltar = focado !== undefined && [...el.relGrupos.children].find((b) => b.dataset.grupo === focado);
+      if (voltar) voltar.focus({ preventScroll: true });
+    }
+    for (const l of estado.linhas) if (l.tr) l.tr.hidden = !!estado.filtro && grupoDaLinha.get(l.linhaExcel) !== estado.filtro;
+  }
+
   // ------------------------------------------------------------ botões
 
   function atualizarBotoes() {
@@ -472,6 +552,7 @@
     el.zona.classList.toggle('bloqueada', estado.rodando);
     atualizarInfoCache();
     atualizarReceita();
+    atualizarRelatorio();
   }
 
   // ------------------------------------------------------------ progresso
@@ -614,14 +695,14 @@
         (reaproveitados ? ` (${reaproveitados} reaproveitado${reaproveitados === 1 ? '' : 's'}, ${consultasReais} consultado${consultasReais === 1 ? '' : 's'} agora)` : '') +
         '.' +
         (falhas ? ` ${falhas} com falha — clique em “Consultar pendentes” para tentar de novo.` : '');
-      el.detalhe.textContent = 'Clique em “Baixar planilha” para salvar o resultado.';
+      el.detalhe.textContent = 'O relatório está logo abaixo: confira os grupos e clique em “Baixar relatório em Excel”.';
     } catch (e) {
       if (!e || e.name !== 'AbortError') throw e;
       estado.cancelado = true;
       for (const l of estado.linhas) if (l.tr) atualizarLinhaTabela(l);
       const ok = total - pendentesSimples().length;
       el.textoProgresso.textContent = `Consulta cancelada: ${ok} de ${total} CNPJs consultados.`;
-      el.detalhe.textContent = 'Você já pode baixar a planilha com o que foi consultado, ou clicar em “Consultar pendentes” para continuar.';
+      el.detalhe.textContent = 'Você já pode baixar o relatório com o que foi consultado, ou clicar em “Consultar pendentes” para continuar.';
     } finally {
       estado.rodando = false;
       estado.faseSimples = false;
@@ -634,17 +715,17 @@
   // ------------------------------------------------------------ downloads
 
   async function baixarResultado() {
-    if (!bibliotecasCarregadas() || !estado.linhas.length) return;
+    if (!estado.linhas.length) return;
     try {
-      const linhas = estado.linhas.map((l) => valoresSaida(l));
-      const bytes = await N.gerarXlsx(window.XLSX, window.JSZip, N.COLUNAS_SAIDA, linhas, {
-        nomeAba: estado.nomeAba || 'Consulta Simples',
-        colunaTexto: 1,
-        larguraMinima: [20, 16],
+      const bytes = await R.gerar(window.JSZip, R.montarFornecedores(itensDoRelatorio()), {
+        arquivo: estado.nomeArquivo,
+        data: new Date().toLocaleDateString('pt-BR'),
+        colunas: N.COLUNAS_SAIDA,
+        linhas: estado.linhas.map((l) => valoresSaida(l)),
       });
-      salvarArquivo(bytes, N.nomeArquivoResultado());
+      salvarArquivo(bytes, R.nomeArquivo());
     } catch (e) {
-      mostrarErro(`Não foi possível gerar a planilha: ${e && e.message ? e.message : e}`);
+      mostrarErro(`Não foi possível gerar o relatório: ${e && e.message ? e.message : e}`);
     }
   }
 
