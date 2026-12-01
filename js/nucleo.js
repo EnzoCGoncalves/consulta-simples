@@ -738,15 +738,15 @@
     let avisoReceita = '';
     if (receita.eventosRegime.length) obs.push(`Eventos futuros do IBS/CBS: ${receita.eventosRegime.join(' | ')}`);
     else if (!receita.eventosLidos && /^optante/i.test(receita.simples)) {
-      avisoReceita = 'eventos futuros do IBS/CBS não apareceram na página: conferir no portal a opção para 2027';
+      avisoReceita = 'eventos futuros do IBS/CBS não apareceram: conferir a opção para 2027';
       obs.push(avisoReceita.charAt(0).toUpperCase() + avisoReceita.slice(1));
     }
     if (receita.eventosOutros.length) obs.push(`Outros eventos futuros: ${receita.eventosOutros.join(' | ')}`);
     const cadastral = (consulta.dados && consulta.dados.situacaoCadastral) || ''; // sem dados se a consulta principal falhou
     const situacao = normalizarCabecalho(cadastral);
-    if (situacao && situacao !== 'ATIVA') obs.push(`Situação cadastral na Receita: ${String(cadastral).toUpperCase()}`);
+    if (situacao && situacao !== 'ATIVA') obs.push(`Situação cadastral: ${String(cadastral).toUpperCase()}`);
     const dia = hojeISO(new Date(receita.em));
-    obs.push(`Fonte: Consulta Optantes (portal da Receita) – consultado em ${isoParaBR(dia)}${dia === hojeISO() ? '' : ' (resultado reaproveitado)'}`);
+    obs.push(`Consultado em ${isoParaBR(dia)}${dia === hojeISO() ? '' : ' (resultado reaproveitado)'}`);
     const optanteSimples = /^optante/i.test(receita.simples);
     const mei = /^enquadrad/i.test(receita.simei);
     // Motivo para conferir antes de classificar no relatório (vazio = pode classificar).
@@ -807,16 +807,16 @@
             : '';
         obs.push(
           eventos.length
-            ? `IBS/CBS: fonte CNPJá, ${dado}`
-            : `IBS/CBS: nenhuma opção registrada na CNPJá, ${dado}${antigo} – conferir no portal`
+            ? `IBS/CBS: ${dado}`
+            : `IBS/CBS: nenhuma opção registrada, ${dado}${antigo} – conferir`
         );
       }
       const situacao = normalizarCabecalho(d.situacaoCadastral);
-      if (situacao && situacao !== 'ATIVA') obs.push(`Situação cadastral na Receita: ${String(d.situacaoCadastral).toUpperCase()}`);
+      if (situacao && situacao !== 'ATIVA') obs.push(`Situação cadastral: ${String(d.situacaoCadastral).toUpperCase()}`);
       const atualizacao = d.atualizadoEm ? ` (dados de ${isoParaBR(d.atualizadoEm)})` : '';
       const consultadoEm = isoParaBR(consulta.consultadoEm) || diaBR;
       obs.push(
-        `Fonte: ${consulta.fonte}${atualizacao} – consultado em ${consultadoEm}` +
+        `Consultado em ${consultadoEm}${atualizacao}` +
           (consulta.doCache ? ' (resultado reaproveitado)' : '')
       );
 
@@ -835,10 +835,12 @@
       };
     }
 
-    const falhas = consulta.falhas && consulta.falhas.length ? ` (${consulta.falhas.join('; ')})` : '';
+    // Só o motivo, sem o nome de quem foi consultado: a Observação não mostra as fontes.
+    const motivos = [...new Set((consulta.falhas || []).map((f) => f.replace(/^[^:]*: /, '')))];
+    const falhas = motivos.length ? ` (${motivos.join('; ')})` : '';
     if (consulta.tipo === 'nao_encontrado') {
       return Object.assign({ tipo: 'nao_encontrado' }, vazio, {
-        observacao: `CNPJ não encontrado na base pública de CNPJ da Receita${falhas} – consultado em ${diaBR}`,
+        observacao: `CNPJ não encontrado${falhas} – consultado em ${diaBR}`,
       });
     }
     return Object.assign({ tipo: 'falha' }, vazio, {
