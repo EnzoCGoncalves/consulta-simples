@@ -180,6 +180,12 @@
     tr.consultando td { background: var(--linha-ativa); }
     tr.pendente td:not(.num):not(.cnpj):not(:nth-child(2)) { color: var(--suave); }
 
+    .ac-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin: 12px 0 14px; }
+    .ac-campos label { display: flex; flex-direction: column; justify-content: space-between; gap: 4px; font-size: .92rem; }
+    .ac-campos input, .ac-campos select { width: 100%; min-height: 40px; padding: 6px 8px; font: inherit; border: 1px solid var(--borda); border-radius: 6px; background: var(--cartao); color: var(--texto); }
+    .ac-campos :disabled { opacity: .5; }
+    .ac-escolhendo, .ac-escolhendo * { cursor: crosshair !important; }
+
     footer { padding: 0 0 32px; color: var(--suave); font-size: .85rem; }
     footer p { margin: 4px 0; }
 
@@ -325,6 +331,27 @@
         </table>
       </div>
     </section>
+
+    <section id="autoClicker" class="cartao" aria-labelledby="t5" hidden>
+      <h2 id="t5">Auto clicker</h2>
+      <p class="dica" style="margin-top:0">Repete o clique em um item <b>desta página</b>. Não alcança outras janelas ou abas, como a da Receita.</p>
+      <div class="ac-campos">
+        <label>Intervalo entre cliques (segundos)
+          <input id="acIntervalo" type="number" min="0.1" max="3600" step="0.1" value="1" inputmode="decimal"></label>
+        <label>Esperar antes de começar (segundos)
+          <input id="acEspera" type="number" min="0" max="3600" step="0.5" value="3" inputmode="decimal"></label>
+        <label>Quantidade de cliques (0 = até parar)
+          <input id="acVezes" type="number" min="0" max="100000" step="1" value="10" inputmode="numeric"></label>
+        <label>Tipo de clique
+          <select id="acTipo"><option value="simples">Simples</option><option value="duplo">Duplo</option></select></label>
+      </div>
+      <div class="acoes">
+        <button id="acEscolher" class="botao" type="button">Escolher onde clicar</button>
+        <button id="acIniciar" class="botao principal" type="button" disabled>Iniciar auto clicker</button>
+        <button id="acParar" class="botao perigo" type="button" hidden>Parar (Esc)</button>
+      </div>
+      <p id="acStatus" class="texto-ibs" aria-live="polite"></p>
+    </section>
   </main>
 
   <footer class="conteudo">
@@ -340,5 +367,6 @@
           crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <script src="js/nucleo.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/autoclicker.js"></script>
 </body>
 </html>
