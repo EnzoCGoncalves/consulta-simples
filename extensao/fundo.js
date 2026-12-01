@@ -5,7 +5,7 @@ const HOST = 'consopt.www8.receita.fazenda.gov.br';
 const COOKIE_QUE_CRESCE = '.AspNetCore.Mvc.CookieTempDataProvider';
 const CNPJ = /^[0-9A-Z]{12}\d{2}$/;
 
-const lerEstado = () => chrome.storage.local.get({ fila: [], indice: 0, rodando: false, janela: null });
+const lerEstado = () => chrome.storage.local.get({ fila: [], indice: 0, rodando: false, janela: null, pulados: [] });
 
 async function limparCookie() {
   const todos = await chrome.cookies.getAll({ domain: HOST });
@@ -44,19 +44,19 @@ async function tratarSite(msg) {
   if (msg.tipo === 'iniciar') {
     const fila = (Array.isArray(msg.fila) ? msg.fila : []).filter((c) => typeof c === 'string' && CNPJ.test(c)).slice(0, 50000);
     if (!fila.length) return { erro: 'lista vazia' };
-    await chrome.storage.local.set({ fila, indice: 0, rodando: true });
+    await chrome.storage.local.set({ fila, indice: 0, rodando: true, pulados: [] });
     await limparCookie();
     await abrirJanela();
     return { total: fila.length };
   }
   if (msg.tipo === 'situacao') {
     const e = await lerEstado();
-    return { total: e.fila.length, indice: e.indice, rodando: e.rodando };
+    return { total: e.fila.length, indice: e.indice, rodando: e.rodando, atual: e.rodando ? e.fila[e.indice] || null : null, pulados: e.pulados };
   }
   if (msg.tipo === 'resultados') return (await chavesDeResultado()).map(([, v]) => v);
   if (msg.tipo === 'limpar') {
     await chrome.storage.local.remove((await chavesDeResultado()).map(([k]) => k));
-    await chrome.storage.local.set({ fila: [], indice: 0, rodando: false });
+    await chrome.storage.local.set({ fila: [], indice: 0, rodando: false, pulados: [] });
   }
   return {};
 }
@@ -75,6 +75,7 @@ async function tratarReceita(msg, aba) {
     const indice = e.indice + 1;
     const novo = { indice, rodando: indice < e.fila.length };
     if (msg.tipo === 'resultado') novo[`r:${item.slice(0, 8)}`] = Object.assign({}, msg.dados, { cnpj: item, em: Date.now() });
+    else novo.pulados = e.pulados.concat(item);
     await chrome.storage.local.set(novo);
     await limparCookie();
     return { cnpj: e.fila[indice] || null, indice, total: e.fila.length };

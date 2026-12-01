@@ -227,7 +227,7 @@
       <h2 id="t2"><span class="passo" aria-hidden="true">2</span> Consulte e baixe o resultado</h2>
       <label class="opcao-ibs">
         <input id="ibsCbs" type="checkbox">
-        <span><b>Buscar IBS/CBS na CNPJá</b> para as optantes do Simples (para quem não vai usar a consulta na Receita, abaixo). Roda numa fila própria, em paralelo: o Simples fica pronto antes, mas a CNPJá aceita só 5 consultas por minuto (≈ 12,5 s por empresa).
+        <span><b>Buscar IBS/CBS na CNPJá</b> para as optantes do Simples (opcional: o que ela não responder vai para a verificação semi-manual). Roda numa fila própria, em paralelo: o Simples fica pronto antes, mas a CNPJá aceita só 5 consultas por minuto (≈ 12,5 s por empresa).
           Matriz e filiais são consultadas uma vez só, e os MEIs são pulados, porque não podem optar pelo Regime Regular.
           Se não houver opção registrada, a coluna continua “Verificar no portal do Simples Nacional” e a Observação mostra de quando é o cadastro da CNPJá.</span>
       </label>
@@ -261,24 +261,6 @@
       </div>
     </section>
 
-    <section class="cartao" aria-labelledby="t2b">
-      <h2 id="t2b"><span class="passo" aria-hidden="true">3</span> IBS/CBS direto da Receita</h2>
-      <p class="dica">Depois da consulta do Simples, abre uma janela da Consulta Optantes com o CNPJ já preenchido. Você só aperta <b>Enter</b> (e resolve o captcha, se aparecer): o resultado é anotado na tabela e o próximo CNPJ entra sozinho. Um CNPJ por empresa; MEIs e não optantes ficam de fora.</p>
-      <label class="opcao-ibs" style="margin-top:10px">
-        <input id="receitaTodos" type="checkbox">
-        <span>Incluir MEIs e não optantes (útil para achar quem entra no Simples em 2027)</span>
-      </label>
-      <div class="acoes"><button id="receitaAbrir" class="botao principal" type="button" disabled>Consultar na Receita</button></div>
-      <p id="receitaStatus" class="texto-ibs" aria-live="polite"></p>
-      <details class="opcoes">
-        <summary>Como instalar a extensão (uma vez só)</summary>
-        <p>1. No Chrome, abra <b>chrome://extensions</b> (no Edge, <b>edge://extensions</b>) e ligue o <b>Modo do desenvolvedor</b>.</p>
-        <p>2. Clique em <b>Carregar sem compactação</b> e escolha a pasta <b>extensao</b> deste projeto.</p>
-        <p>3. Fixe o ícone na barra. Com este site aberto, clique no ícone: ele mostra <b>OK</b> quando conecta. Se recarregar a página, clique de novo.</p>
-        <p>Os resultados ficam só neste navegador. O botão “Apagar resultados guardados” também apaga os da extensão, quando conectada.</p>
-      </details>
-    </section>
-
     <section id="cartaoTabela" class="cartao" aria-labelledby="t3" hidden>
       <div class="tabela-cab">
         <h2 id="t3">Resultado</h2>
@@ -299,6 +281,47 @@
             </tr>
           </thead>
           <tbody id="corpo"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="cartaoSemi" class="cartao" aria-labelledby="t4" hidden>
+      <div class="tabela-cab">
+        <h2 id="t4">Não deu para consultar</h2>
+        <span id="semiContagem"></span>
+      </div>
+      <p class="dica">Empresas sem resposta de IBS/CBS ou com falha na consulta, uma linha por empresa. O botão abre a Consulta Optantes da Receita com o CNPJ já colado. <b>Você clica em Consultar (ou aperta Enter)</b> e resolve o captcha, se aparecer. O resultado é lido, esta tabela e a de cima são atualizadas, e o próximo CNPJ entra sozinho. O botão Consultar fica sempre no mesmo lugar: pode deixar o mouse parado em cima dele.</p>
+      <label class="opcao-ibs" style="margin-top:10px">
+        <input id="receitaTodos" type="checkbox">
+        <span>Incluir MEIs e não optantes (útil para achar quem entra no Simples em 2027)</span>
+      </label>
+      <div class="acoes"><button id="receitaAbrir" class="botao principal" type="button" disabled>Iniciar Verificação Semi-Manual</button></div>
+      <div class="progresso">
+        <div id="semiTrilho" class="trilho" role="progressbar" aria-label="Progresso da verificação semi-manual" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="semiBarra"></div></div>
+        <p id="receitaStatus" class="texto-ibs" aria-live="polite"></p>
+      </div>
+      <details class="opcoes">
+        <summary>Como instalar a extensão (uma vez só)</summary>
+        <p>1. No Chrome, abra <b>chrome://extensions</b> (no Edge, <b>edge://extensions</b>) e ligue o <b>Modo do desenvolvedor</b>.</p>
+        <p>2. Clique em <b>Carregar sem compactação</b> e escolha a pasta <b>extensao</b> deste projeto.</p>
+        <p>3. Fixe o ícone na barra. Com este site aberto, clique no ícone: ele mostra <b>OK</b> quando conecta. Se recarregar a página, clique de novo.</p>
+        <p>Os resultados ficam só neste navegador. O botão “Apagar resultados guardados” também apaga os da extensão, quando conectada.</p>
+      </details>
+      <div id="semiRolagem" class="tabela-rolagem" tabindex="0" aria-label="Tabela da verificação semi-manual" style="margin-top:12px;position:relative">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Linha</th>
+              <th scope="col">EMPRESA</th>
+              <th scope="col">CNPJ consultado</th>
+              <th scope="col">Situação no Simples Nacional</th>
+              <th scope="col">Situação no SIMEI</th>
+              <th scope="col">Situação no Regime Regular do IBS</th>
+              <th scope="col">Situação no Regime Regular da CBS</th>
+              <th scope="col">Verificação</th>
+            </tr>
+          </thead>
+          <tbody id="semiCorpo"></tbody>
         </table>
       </div>
     </section>

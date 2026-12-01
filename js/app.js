@@ -35,6 +35,12 @@
     receitaStatus: $('receitaStatus'),
     receitaAbrir: $('receitaAbrir'),
     receitaTodos: $('receitaTodos'),
+    cartaoSemi: $('cartaoSemi'),
+    semiContagem: $('semiContagem'),
+    semiBarra: $('semiBarra'),
+    semiTrilho: $('semiTrilho'),
+    semiRolagem: $('semiRolagem'),
+    semiCorpo: $('semiCorpo'),
   };
 
   function abrirArmazenamento() {
@@ -58,7 +64,7 @@
     consultas: new Map(), // cnpj → resposta da consulta principal (Simples/SIMEI)
     ibs: new Map(), // raiz do CNPJ → situação da busca de IBS/CBS na CNPJá
     receita: new Map(), // raiz do CNPJ → resultado da Consulta Optantes (extensão)
-    extensao: null, // { total, indice, rodando } quando a extensão está conectada
+    extensao: null, // { total, indice, rodando, atual, pulados } quando a extensão está conectada
     abertaEm: Date.now(),
     rodando: false,
     faseSimples: false, // true enquanto a consulta principal está em andamento
@@ -251,7 +257,7 @@
   function pendentesSimples() {
     return estado.unicos.filter((c) => {
       const r = estado.consultas.get(c);
-      return !r || r.tipo === 'falha';
+      return !r || (r.tipo === 'falha' && !estado.receita.has(N.raizCnpj(c)));
     });
   }
 
@@ -267,35 +273,75 @@
     window.postMessage(Object.assign({ canal: 'consulta-simples-site' }, dados), destino);
   }
 
+  /** Falta alguma coisa deste CNPJ? (falhou, não foi encontrado ou ficou sem resposta de IBS/CBS) */
+  function semResposta(cnpj) {
+    const r = resultadoDe(cnpj);
+    if (!r) return false;
+    if (r.tipo !== 'ok') return true;
+    return r.ibs === N.TEXTO.regimeVerificar || r.cbs === N.TEXTO.regimeVerificar || el.receitaTodos.checked;
+  }
+
   /** Um CNPJ por empresa (matriz, se estiver na planilha) que ainda não foi consultado na Receita. */
   function pendentesReceita() {
-    const todos = el.receitaTodos.checked;
     const lista = [];
     for (const [raiz, cnpjs] of estado.porRaiz) {
-      if (estado.receita.has(raiz)) continue;
-      const serve = (c) => {
-        const r = estado.consultas.get(c);
-        return !!r && r.tipo === 'ok' && (todos || N.optanteSemMei(r));
-      };
-      if (cnpjs.some(serve)) lista.push(cnpjs[0]);
+      if (!estado.receita.has(raiz) && cnpjs.some(semResposta)) lista.push(cnpjs[0]);
     }
     return lista;
   }
 
+  /** A 2ª tabela: as empresas que faltam e as que já foram resolvidas pela verificação semi-manual. */
   function atualizarReceita() {
-    const pend = estado.faseSimples ? [] : pendentesReceita();
     const x = estado.extensao;
-    const feitas = [...estado.porRaiz.keys()].filter((r) => estado.receita.has(r)).length;
-    const anotadas = feitas ? ` ${feitas} ${feitas === 1 ? 'empresa anotada' : 'empresas anotadas'}.` : '';
+    const pronto = estado.executou && !estado.faseSimples;
+    const pend = pronto ? new Set(pendentesReceita().map(N.raizCnpj)) : new Set();
+    const raizes = pronto ? [...estado.porRaiz.keys()].filter((r) => pend.has(r) || (estado.receita.has(r) && estado.porRaiz.get(r).some((c) => estado.consultas.has(c)))) : [];
+    const feitas = raizes.length - pend.size;
+    const rodando = !!(x && x.rodando);
+
+    el.cartaoSemi.hidden = !raizes.length;
+    el.semiContagem.textContent = raizes.length ? `${feitas} de ${raizes.length} ${raizes.length === 1 ? 'verificada' : 'verificadas'}` : '';
+    mostrarBarra(el.semiBarra, el.semiTrilho, feitas, raizes.length);
+
     let t;
     if (!x) t = 'Extensão não conectada. Com a extensão instalada, clique no ícone dela nesta aba.';
-    else if (x.rodando) t = `Janela da Receita aberta: ${x.indice} de ${x.total}. Aperte Enter a cada CNPJ.`;
-    else if (!estado.executou || estado.faseSimples) t = 'Extensão conectada. Primeiro faça a consulta do Simples acima.';
-    else if (pend.length) t = `Extensão conectada. ${pend.length} ${pend.length === 1 ? 'empresa' : 'empresas'} para consultar.`;
-    else t = 'Extensão conectada. Nada pendente.';
-    el.receitaStatus.textContent = t + anotadas;
-    el.receitaAbrir.disabled = !x || !pend.length;
-    el.receitaAbrir.textContent = feitas || (x && x.rodando) ? `Continuar na Receita (${pend.length})` : `Consultar na Receita (${pend.length})`;
+    else if (rodando) t = `Janela da Receita aberta: ${x.indice} de ${x.total}. Clique em Consultar ou aperte Enter a cada CNPJ.`;
+    else if (pend.size) t = `Extensão conectada. ${pend.size} ${pend.size === 1 ? 'empresa' : 'empresas'} para verificar.`;
+    else t = 'Verificação concluída. A tabela de cima já está atualizada; é só baixar a planilha.';
+    el.receitaStatus.textContent = t;
+    el.receitaAbrir.disabled = !x || !pend.size;
+    el.receitaAbrir.textContent = `${feitas || rodando ? 'Continuar' : 'Iniciar'} Verificação Semi-Manual${pend.size ? ` (${pend.size})` : ''}`;
+
+    const naVez = rodando && x.atual ? N.raizCnpj(x.atual) : '';
+    const pulados = new Set(x && Array.isArray(x.pulados) ? x.pulados.map(N.raizCnpj) : []);
+    const frag = document.createDocumentFragment();
+    let trNaVez = null;
+    for (const raiz of raizes) {
+      const cnpjs = estado.porRaiz.get(raiz);
+      const linhas = cnpjs.flatMap((c) => estado.porCnpj.get(c));
+      const receita = estado.receita.get(raiz);
+      const r = resultadoDe(cnpjs.find((c) => estado.consultas.has(c)));
+      let sit = 'Pendente';
+      if (receita) sit = r.avisoReceita ? `Verificada, com aviso: ${r.avisoReceita}` : 'Verificada na Receita';
+      else if (raiz === naVez) sit = 'Na vez: clique em Consultar na janela';
+      else if (pulados.has(raiz)) sit = 'Pulada: ainda pendente';
+      const tr = document.createElement('tr');
+      tr.className = receita ? 'ok' : raiz === naVez ? 'consultando' : 'pendente';
+      const valores = [linhas.map((l) => l.linhaExcel).sort((a, b) => a - b).join(', '), linhas[0].empresa, receita ? receita.cnpj : cnpjs[0], r.simples, r.simei, r.ibs, r.cbs, sit];
+      valores.forEach((v, i) => {
+        const td = document.createElement('td');
+        td.textContent = v;
+        if (i === 0) td.className = 'num';
+        else if (i === 2) td.className = 'cnpj';
+        else if (i >= 3 && i <= 6) td.className = classeValor(v);
+        else if (i === 7) td.className = receita ? (r.avisoReceita ? 'atencao' : 'sim') : 'obs';
+        tr.append(td);
+      });
+      if (raiz === naVez) trNaVez = tr;
+      frag.append(tr);
+    }
+    el.semiCorpo.replaceChildren(frag);
+    if (trNaVez) el.semiRolagem.scrollTop = Math.max(0, trNaVez.offsetTop - el.semiRolagem.clientHeight / 2);
   }
 
   function receberDaExtensao(lista) {
@@ -313,6 +359,7 @@
       estado.receita.set(raiz, r);
       if (estado.linhas.length) atualizarLinhasDaEmpresa(raiz);
     }
+    atualizarContagem();
     atualizarBotoes();
   }
 
@@ -322,7 +369,7 @@
     const c = estado.consultas.get(cnpj);
     if (!c) return null;
     const receita = estado.receita.get(N.raizCnpj(cnpj));
-    if (receita && c.tipo === 'ok') return N.montarResultado(Object.assign({}, c, { receita }));
+    if (receita) return N.montarResultado(Object.assign({}, c, { receita }));
     const rr = estado.ibs.get(N.raizCnpj(cnpj));
     return N.montarResultado(rr ? Object.assign({}, c, { regimeRegular: rr }) : c);
   }
@@ -388,7 +435,7 @@
     }
     let situacao = 'pendente';
     if (!l.valido) situacao = 'invalido';
-    else if (c) situacao = c.tipo === 'ok' ? 'ok' : 'erro';
+    else if (c) situacao = c.tipo === 'ok' || estado.receita.has(N.raizCnpj(l.cnpj)) ? 'ok' : 'erro';
     else if (l.consultando) situacao = 'consultando';
     else if (estado.cancelado) situacao = 'erro';
     l.tr.className = situacao;
@@ -415,8 +462,12 @@
     let sim = 0;
     let nao = 0;
     let erros = 0;
-    for (const c of estado.consultas.values()) {
-      if (c.tipo !== 'ok') erros++;
+    for (const [cnpj, c] of estado.consultas) {
+      const receita = estado.receita.get(N.raizCnpj(cnpj));
+      if (receita) {
+        if (N.montarResultado(Object.assign({}, c, { receita })).optanteSimples) sim++;
+        else nao++;
+      } else if (c.tipo !== 'ok') erros++;
       else if (N.optanteHoje(c)) sim++;
       else nao++;
     }
@@ -642,6 +693,7 @@
       ibsFeitos++;
       atualizarLinhasDaEmpresa(raiz);
       progressoIbs();
+      if (!estado.faseSimples) atualizarReceita();
     }
 
     async function trabalhadorIbs() {

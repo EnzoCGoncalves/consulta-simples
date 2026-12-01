@@ -1,6 +1,6 @@
 /*
  * Roda na Consulta Optantes, só na janela que a extensão abriu.
- * Preenche o CNPJ e deixa o foco no botão Consultar: quem aperta Enter (e resolve o captcha, se aparecer) é você.
+ * Preenche o CNPJ e deixa o foco no botão Consultar: quem clica ou aperta Enter (e resolve o captcha, se aparecer) é você.
  * Nunca clica em Consultar nem mexe no captcha.
  */
 (async () => {
@@ -36,8 +36,9 @@
       f.id = 'cs-faixa';
       document.documentElement.append(f); // fora do body: não entra no texto lido
     }
-    f.style.cssText = `position:fixed;top:0;left:0;right:0;z-index:99999;padding:10px 14px;font:bold 15px Arial;color:#fff;text-align:center;background:${cor}`;
+    f.style.cssText = `position:fixed;top:0;left:0;right:0;z-index:99999;padding:10px 14px;font:bold 15px Arial;color:#fff;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:40px;box-sizing:border-box;background:${cor}`;
     f.textContent = texto;
+    f.title = texto;
     if (document.body) document.body.style.paddingTop = '48px';
     if (botao) {
       const b = document.createElement('button');
@@ -73,7 +74,7 @@
       faixa(`Concluído: ${r.total} de ${r.total}. Pode voltar ao site.`, AZUL);
     } else {
       faixa(`Anotado (${r.indice} de ${r.total}). Indo para o próximo…`, AZUL);
-      await dormir(500);
+      await dormir(200);
       location.assign(URL_CONSULTA);
     }
   }
@@ -145,13 +146,15 @@
   window.addEventListener('pagehide', () => guardar('cs-enviado', campo.value)); // form.submit() não dispara "submit"
   // Um Enter por consulta: segurar a tecla não conta.
   document.addEventListener('keydown', (e) => e.key === 'Enter' && e.repeat && e.preventDefault(), true);
-  const focar = () => botao.focus();
+  // Sem rolar a página: o botão fica no mesmo ponto da janela em todos os CNPJs.
+  window.scrollTo(0, 0);
+  const focar = () => botao.focus({ preventScroll: true });
   focar();
   setTimeout(focar, 300);
   window.addEventListener('focus', focar);
 
   const posicao = `${vez.indice + 1} de ${vez.total}`;
-  if (erros.some((e) => /captcha/i.test(e))) faixa(`${posicao}: a Receita recusou o captcha. Aperte Enter de novo.`, VERMELHO, pular);
-  else if (erros.length && tentou) faixa(`${posicao}: ${erros.join(' | ')}. Enter tenta de novo.`, VERMELHO, pular);
-  else faixa(`${posicao}: CNPJ ${vez.cnpj}. Aperte Enter.`, VERDE);
+  if (erros.some((e) => /captcha/i.test(e))) faixa(`${posicao}: a Receita recusou o captcha. Clique em Consultar de novo.`, VERMELHO, pular);
+  else if (erros.length && tentou) faixa(`${posicao}: ${erros.join(' | ')}. Consultar tenta de novo.`, VERMELHO, pular);
+  else faixa(`${posicao}: CNPJ ${vez.cnpj}. Clique em Consultar ou aperte Enter.`, VERDE);
 })();

@@ -657,13 +657,29 @@
     return `${ev.texto || 'Opção pelo Regime Regular'}${ev.desde ? ` a partir de ${isoParaBR(ev.desde)}` : ''}`;
   }
 
+  /**
+   * Data da opção, se os eventos forem só "IBS Opção pelo regime regular 01/01/2027" (e o mesmo da CBS).
+   * Qualquer outra coisa (renúncia, duas datas, texto novo) devolve vazio e fica para conferência.
+   */
+  function dataDaOpcao(eventos, regime) {
+    const texto = eventos.join(' | ');
+    const linhas = [...texto.matchAll(/(?<!\/\s*|\be\s+)\b(IBS|CBS)\s+([^\d|]+?)\s+(\d{2}\/\d{2}\/\d{4})/g)];
+    if (linhas.length !== (texto.match(/\d{2}\/\d{2}\/\d{4}/g) || []).length) return '';
+    if (!linhas.every((l) => /^op[çc][ãa]o pelo regime regular$/i.test(l[2]))) return '';
+    const doRegime = linhas.filter((l) => l[1] === regime);
+    return doRegime.length === 1 ? doRegime[0][3] : '';
+  }
+
   /** Texto da coluna de IBS ou CBS a partir da Consulta Optantes (extensão). */
   function colunaDaReceita(receita, regime) {
     const situacao = receita[regime.toLowerCase()];
     // "Não optante" é a situação de hoje; a opção para o próximo semestre fica só nos eventos futuros.
     const outro = regime === 'IBS' ? 'CBS' : 'IBS';
     const eventos = receita.eventosRegime.filter((t) => t.includes(regime) || !t.includes(outro));
-    if (/^n[ãa]o\b/i.test(situacao) && eventos.length) return `Evento futuro: ${eventos.join(' | ')}`;
+    if (/^n[ãa]o\b/i.test(situacao) && eventos.length) {
+      const data = dataDaOpcao(eventos, regime);
+      return data ? `Optante a partir de ${data}` : `Evento futuro: ${eventos.join(' | ')}`;
+    }
     return situacao || TEXTO.regimeVerificar;
   }
 
@@ -680,11 +696,16 @@
 
   function resultadoDaReceita(receita, consulta) {
     const obs = [];
+    let avisoReceita = '';
     if (receita.eventosRegime.length) obs.push(`Eventos futuros do IBS/CBS: ${receita.eventosRegime.join(' | ')}`);
-    else if (!receita.eventosLidos) obs.push('Eventos futuros do IBS/CBS não apareceram na página: conferir no portal a opção para 2027');
+    else if (!receita.eventosLidos && /^optante/i.test(receita.simples)) {
+      avisoReceita = 'eventos futuros do IBS/CBS não apareceram na página: conferir no portal a opção para 2027';
+      obs.push(avisoReceita.charAt(0).toUpperCase() + avisoReceita.slice(1));
+    }
     if (receita.eventosOutros.length) obs.push(`Outros eventos futuros: ${receita.eventosOutros.join(' | ')}`);
-    const situacao = normalizarCabecalho(consulta.dados.situacaoCadastral);
-    if (situacao && situacao !== 'ATIVA') obs.push(`Situação cadastral na Receita: ${String(consulta.dados.situacaoCadastral).toUpperCase()}`);
+    const cadastral = (consulta.dados && consulta.dados.situacaoCadastral) || ''; // sem dados se a consulta principal falhou
+    const situacao = normalizarCabecalho(cadastral);
+    if (situacao && situacao !== 'ATIVA') obs.push(`Situação cadastral na Receita: ${String(cadastral).toUpperCase()}`);
     obs.push(`Fonte: Consulta Optantes (portal da Receita) – consultado em ${isoParaBR(hojeISO(new Date(receita.em)))}`);
     return {
       tipo: 'ok',
@@ -693,13 +714,14 @@
       simei: receita.simei,
       ibs: colunaDaReceita(receita, 'IBS'),
       cbs: colunaDaReceita(receita, 'CBS'),
+      avisoReceita,
       observacao: obs.join('; '),
     };
   }
 
   /** Transforma a resposta da consulta nas colunas da planilha de saída. */
   function montarResultado(consulta, hoje) {
-    if (consulta.tipo === 'ok' && consulta.receita) return resultadoDaReceita(consulta.receita, consulta);
+    if (consulta.receita) return resultadoDaReceita(consulta.receita, consulta);
     const dia = hoje || hojeISO();
     const diaBR = isoParaBR(dia);
     const vazio = { simples: '', simei: '', ibs: '', cbs: '' };

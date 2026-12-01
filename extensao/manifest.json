@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Consulta Simples – IBS/CBS na Receita",
-  "version": "1.0",
-  "description": "Preenche os CNPJs na Consulta Optantes da Receita; você aperta Enter e o resultado volta para o site.",
+  "version": "1.1",
+  "description": "Preenche os CNPJs na Consulta Optantes da Receita; você clica em Consultar e o resultado volta para o site.",
   "permissions": ["storage", "cookies", "activeTab", "scripting"],
   "host_permissions": ["https://consopt.www8.receita.fazenda.gov.br/*"],
   "background": { "service_worker": "fundo.js" },
