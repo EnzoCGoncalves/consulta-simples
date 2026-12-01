@@ -148,7 +148,7 @@
       if (!lido.linhas.length) {
         throw new Error(
           lido.ignorados.length
-            ? `A planilha só tem CPF, CEI ou CAEPF (${lido.ignorados.length}), que são ignorados. Não há CNPJ para consultar.`
+            ? `A planilha só tem CPF, CEI, CAEPF ou CNPJ zerado (${lido.ignorados.length}), que são ignorados. Não há CNPJ para consultar.`
             : 'A planilha não tem nenhuma linha preenchida abaixo do cabeçalho.'
         );
       }
@@ -215,7 +215,7 @@
     ];
     if (repetidos) itens.push(`${repetidos} ${plural(repetidos, 'repetido (consultado uma vez só)', 'repetidos (consultados uma vez só)')}`);
     if (invalidos) itens.push(`${invalidos} ${plural(invalidos, 'CNPJ inválido (não será consultado)', 'CNPJs inválidos (não serão consultados)')}`);
-    for (const tipo of ['CPF', 'CEI/CNO', 'CAEPF']) {
+    for (const tipo of ['CPF', 'CEI/CNO', 'CAEPF', 'CNPJ zerado']) {
       const quem = lido.ignorados.filter((i) => i.tipo === tipo).map((i) => i.linha);
       if (!quem.length) continue;
       const quais = quem.length > 15 ? `${quem.slice(0, 15).join(', ')}…` : quem.join(', ');

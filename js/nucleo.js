@@ -176,6 +176,11 @@
     return (dv1 * 10 + dv2 + 12) % 100 === Number(caepf.slice(12));
   }
 
+  /** "00.000.000/0000-00", "00000000000000", 0…: cadastro genérico (ex.: notas canceladas), não é fornecedor. */
+  function documentoZerado(valor) {
+    return /^[0\s./-]*0[0\s./-]*$/.test(valorCelula(valor));
+  }
+
   /**
    * Documento que não é CNPJ e deve ser ignorado: 'CPF', 'CEI/CNO' ou 'CAEPF'. Senão ''.
    * `comZeros` = a coluna guarda os zeros iniciais (há CNPJs como "01352926000109"); então um texto de
@@ -530,7 +535,7 @@
       topo.delete('');
     }
     const linhas = [];
-    const ignorados = []; // { linha, tipo } dos CPFs, CEIs e CAEPFs, que ficam fora do resultado
+    const ignorados = []; // { linha, tipo } dos CPFs, CEIs, CAEPFs e CNPJs zerados, que ficam fora do resultado
     const comZeros = matriz.some((l) => {
       const v = l[cab.iCnpj];
       return typeof v === 'string' && /^0\d{13}$/.test(v.trim()) && dvCnpjValido(v.trim());
@@ -546,7 +551,7 @@
         linhasRelatorio.push(linhaExcel);
         continue;
       }
-      const tipo = documentoIgnorado(linha[cab.iCnpj], comZeros);
+      const tipo = documentoZerado(linha[cab.iCnpj]) ? 'CNPJ zerado' : documentoIgnorado(linha[cab.iCnpj], comZeros);
       if (tipo) {
         ignorados.push({ linha: linhaExcel, tipo });
         continue;
@@ -1279,6 +1284,7 @@
     ceiValido,
     caepfValido,
     documentoIgnorado,
+    documentoZerado,
     tratarCnpj,
     formatarCnpj,
     localizarColunas,
