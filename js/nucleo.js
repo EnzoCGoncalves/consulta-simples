@@ -694,6 +694,40 @@
     return s.simples && s.ibs && s.cbs ? s : null;
   }
 
+  const DIAS_NAO_OPTANTE = 30;
+
+  /** Fim do período entre dois prazos de opção (dez–fev ou jun–ago) em que `ms` cai; 0 se o prazo está aberto. */
+  function fimEntrePrazos(ms) {
+    const d = new Date(ms);
+    const mes = d.getMonth();
+    if (mes === 11) return new Date(d.getFullYear() + 1, 2, 1).getTime();
+    if (mes <= 1) return new Date(d.getFullYear(), 2, 1).getTime();
+    if (mes >= 5 && mes <= 7) return new Date(d.getFullYear(), 8, 1).getTime();
+    return 0;
+  }
+
+  /**
+   * Resultado da Receita que pode ser reaproveitado além do prazo normal, se foi consultado depois do prazo de opção:
+   * - "Optante a partir de 01/01/2027" no IBS e na CBS: até abrir o prazo do semestre seguinte (março ou setembro);
+   * - "Não optante" nos dois, com os eventos futuros lidos e vazios: 30 dias, sem passar dessa mesma data.
+   * Com qualquer outro evento futuro, vale o prazo normal.
+   */
+  function receitaDuradoura(dados, agora) {
+    const r = validarReceita(dados);
+    if (!r || !/^optante/i.test(r.simples) || r.eventosOutros.length) return false;
+    const quando = agora == null ? Date.now() : agora;
+    const fim = fimEntrePrazos(r.em);
+    if (!fim || quando >= fim) return false;
+    if (!r.eventosRegime.length) {
+      const nao = (t) => /^n[ãa]o\s+optante/i.test(t);
+      return r.eventosLidos && nao(r.ibs) && nao(r.cbs) && !/^enquadrad/i.test(r.simei) && quando - r.em < DIAS_NAO_OPTANTE * 24 * 60 * 60 * 1000;
+    }
+    const ibs = colunaDaReceita(r, 'IBS');
+    const m = /^Optante a partir de 01\/(01|07)\/(\d{4})$/.exec(ibs);
+    if (!m || colunaDaReceita(r, 'CBS') !== ibs) return false;
+    return fim === new Date(Number(m[2]), Number(m[1]) + 1, 1).getTime(); // a opção é do semestre deste período
+  }
+
   function resultadoDaReceita(receita, consulta) {
     const obs = [];
     let avisoReceita = '';
@@ -706,7 +740,8 @@
     const cadastral = (consulta.dados && consulta.dados.situacaoCadastral) || ''; // sem dados se a consulta principal falhou
     const situacao = normalizarCabecalho(cadastral);
     if (situacao && situacao !== 'ATIVA') obs.push(`Situação cadastral na Receita: ${String(cadastral).toUpperCase()}`);
-    obs.push(`Fonte: Consulta Optantes (portal da Receita) – consultado em ${isoParaBR(hojeISO(new Date(receita.em)))}`);
+    const dia = hojeISO(new Date(receita.em));
+    obs.push(`Fonte: Consulta Optantes (portal da Receita) – consultado em ${isoParaBR(dia)}${dia === hojeISO() ? '' : ' (resultado reaproveitado)'}`);
     return {
       tipo: 'ok',
       optanteSimples: /^optante/i.test(receita.simples),
@@ -745,40 +780,22 @@
             : `Desenquadrada do SIMEI em ${isoParaBR(mei.nota.data)}`
         );
       }
-      // IBS/CBS: eventos vêm da própria resposta (se a fonte foi a CNPJá) ou da busca extra na CNPJá.
-      const rr =
-        consulta.fonte === 'CNPJá'
-          ? { status: 'ok', eventos: d.eventosRegimeRegular || [], dadosDe: d.atualizadoEm }
-          : consulta.regimeRegular;
-      const eventos =
-        d.eventosRegimeRegular && d.eventosRegimeRegular.length
-          ? d.eventosRegimeRegular
-          : rr && rr.status === 'ok'
-            ? rr.eventos
-            : [];
+      // IBS/CBS: só a CNPJá (reserva) traz os eventos; para as outras fontes, quem responde é a Consulta Optantes.
+      const eventos = d.eventosRegimeRegular || [];
       const pulaMei = meiSemSaida(mei) && !eventos.length;
       if (sn.optante && pulaMei) {
         obs.push('IBS/CBS: MEI não pode optar pelo Regime Regular; conferir se a empresa sair do SIMEI');
-      } else if (sn.optante && rr) {
-        const quando = rr.doCache && rr.consultadoEm ? ` (consultado em ${isoParaBR(rr.consultadoEm)}, reaproveitado)` : '';
-        if (rr.status === 'ok') {
-          const dado = rr.dadosDe ? `cadastro atualizado em ${isoParaBR(rr.dadosDe)}` : 'data do cadastro não informada';
-          const antigo =
-            rr.dadosDe && rr.dadosDe <= FIM_DA_OPCAO_IBS_CBS
-              ? `, antes do fim do prazo de opção (${isoParaBR(FIM_DA_OPCAO_IBS_CBS)}): a opção pode não aparecer`
-              : '';
-          obs.push(
-            eventos.length
-              ? `IBS/CBS: fonte CNPJá, ${dado}${quando}`
-              : `IBS/CBS: nenhuma opção registrada na CNPJá, ${dado}${quando}${antigo} – conferir no portal`
-          );
-        } else if (rr.status === 'fila' || rr.status === 'pendente') {
-          obs.push('IBS/CBS: consulta na CNPJá ainda em andamento – conferir no portal');
-        } else if (rr.status === 'cancelado') {
-          obs.push('IBS/CBS: não consultado na CNPJá (consulta cancelada) – conferir no portal');
-        } else {
-          obs.push(`IBS/CBS: CNPJá indisponível (${rr.motivo}) – conferir no portal`);
-        }
+      } else if (sn.optante && consulta.fonte === 'CNPJá') {
+        const dado = d.atualizadoEm ? `cadastro atualizado em ${isoParaBR(d.atualizadoEm)}` : 'data do cadastro não informada';
+        const antigo =
+          d.atualizadoEm && d.atualizadoEm <= FIM_DA_OPCAO_IBS_CBS
+            ? `, antes do fim do prazo de opção (${isoParaBR(FIM_DA_OPCAO_IBS_CBS)}): a opção pode não aparecer`
+            : '';
+        obs.push(
+          eventos.length
+            ? `IBS/CBS: fonte CNPJá, ${dado}`
+            : `IBS/CBS: nenhuma opção registrada na CNPJá, ${dado}${antigo} – conferir no portal`
+        );
       }
       const situacao = normalizarCabecalho(d.situacaoCadastral);
       if (situacao && situacao !== 'ATIVA') obs.push(`Situação cadastral na Receita: ${String(d.situacaoCadastral).toUpperCase()}`);
@@ -989,21 +1006,7 @@
       return { ok: false, motivo: `${motivo}, mesmo após ${NOVAS_TENTATIVAS} novas tentativas` };
     }
 
-    /** Consulta extra na CNPJá só para pegar os eventos do Regime Regular do IBS/CBS. */
-    async function buscarRegimeRegular(cnpj, signal, avisar) {
-      const cnpja = apis.find((a) => a.id === 'cnpja');
-      if (!cnpja) return { status: 'falha', motivo: 'CNPJá não configurada' };
-      const avisarIbs = avisar || function () {};
-      const r = await consultarNaApi(cnpja, cnpj, signal, (ev) => avisarIbs(Object.assign({ finalidade: 'ibscbs' }, ev)));
-      if (r.ok) return { status: 'ok', eventos: r.dados.eventosRegimeRegular || [], dadosDe: r.dados.atualizadoEm || '' };
-      return { status: 'falha', naoEncontrado: !!r.naoEncontrado, motivo: r.naoEncontrado ? 'CNPJ não encontrado na CNPJá' : r.motivo };
-    }
-
-    /**
-     * Tenta a API principal; se falhar (ou não achar o CNPJ), passa para as reservas.
-     * Com ctx.regimeRegular = true, faz uma 2ª consulta na CNPJá para as optantes do Simples
-     * (só o IBS/CBS; o resto continua vindo da API que respondeu).
-     */
+    /** Tenta a API principal; se falhar (ou não achar o CNPJ), passa para as reservas. */
     async function consultar(cnpj, ctx) {
       const signal = ctx && ctx.signal;
       const avisar = (ctx && ctx.avisar) || function () {};
@@ -1012,13 +1015,7 @@
       for (let i = 0; i < apis.length; i++) {
         const api = apis[i];
         const r = await consultarNaApi(api, cnpj, signal, avisar);
-        if (r.ok) {
-          const resultado = { tipo: 'ok', fonte: api.nome, dados: r.dados, falhas };
-          if (ctx && ctx.regimeRegular && precisaRegimeRegular(resultado, ctx.hoje)) {
-            resultado.regimeRegular = await buscarRegimeRegular(cnpj, signal, avisar);
-          }
-          return resultado;
-        }
+        if (r.ok) return { tipo: 'ok', fonte: api.nome, dados: r.dados, falhas };
         if (r.naoEncontrado) naoEncontrado = true;
         else falhas.push(`${api.nome}: ${r.motivo}`);
         if (i < apis.length - 1) {
@@ -1028,30 +1025,12 @@
       return naoEncontrado ? { tipo: 'nao_encontrado', falhas } : { tipo: 'falha', falhas };
     }
 
-    return {
-      consultar,
-      buscarRegimeRegular: (cnpj, ctx) => buscarRegimeRegular(cnpj, ctx && ctx.signal, ctx && ctx.avisar),
-    };
+    return { consultar };
   }
 
   /** A empresa é optante do Simples HOJE (considerando datas de exclusão)? */
   function optanteHoje(consulta, hoje) {
     return !!(consulta && consulta.tipo === 'ok' && avaliarPeriodo(consulta.dados.simples, hoje || hojeISO()).optante);
-  }
-
-  /**
-   * É preciso buscar o IBS/CBS na CNPJá? Só de quem é optante do Simples hoje, não é MEI
-   * (a não ser que já tenha data para sair do SIMEI) e não veio da própria CNPJá, que já traz os eventos.
-   */
-  function precisaRegimeRegular(consulta, hoje) {
-    const dia = hoje || hojeISO();
-    return optanteSemMei(consulta, dia) && consulta.fonte !== 'CNPJá';
-  }
-
-  /** Optante do Simples hoje e não MEI (ou MEI com data para sair do SIMEI)? */
-  function optanteSemMei(consulta, hoje) {
-    const dia = hoje || hojeISO();
-    return optanteHoje(consulta, dia) && !meiSemSaida(avaliarPeriodo(consulta.dados.mei, dia));
   }
 
   // ---------------------------------------------------------------- resultados guardados
@@ -1114,26 +1093,10 @@
           salvoEm: agora(),
         });
       },
-      // O IBS/CBS é guardado pela raiz do CNPJ: vale para a matriz e as filiais.
-      lerIbs(raiz, dias) {
-        const e = ler(`i:${raiz}`);
-        if (!valido(e, dias) || e.status !== 'ok') return null;
-        return { status: 'ok', eventos: e.eventos || [], dadosDe: e.dadosDe || '', consultadoEm: e.consultadoEm, doCache: true };
-      },
-      gravarIbs(raiz, rr) {
-        if (!rr || rr.status !== 'ok') return;
-        gravar(`i:${raiz}`, {
-          status: 'ok',
-          eventos: rr.eventos || [],
-          dadosDe: rr.dadosDe || '',
-          consultadoEm: rr.consultadoEm,
-          salvoEm: agora(),
-        });
-      },
       // Consulta Optantes (extensão): o prazo conta da consulta, não de quando o site recebeu.
       lerReceita(raiz, dias) {
         const e = ler(`r:${raiz}`);
-        return valido(e, dias) ? validarReceita(e.dados) : null;
+        return valido(e, dias) || (e && dias > 0 && receitaDuradoura(e.dados, agora())) ? validarReceita(e.dados) : null;
       },
       gravarReceita(raiz, dados) {
         gravar(`r:${raiz}`, { dados, salvoEm: dados.em });
@@ -1142,6 +1105,7 @@
       podar(dias) {
         for (const k of chaves()) {
           const e = ler(k.slice(PREFIXO.length));
+          if (e && k.indexOf(`${PREFIXO}r:`) === 0 && receitaDuradoura(e.dados, agora())) continue;
           if (!valido(e, Math.max(dias || 0, 7))) {
             try {
               storage.removeItem(k);
@@ -1315,10 +1279,9 @@
     interpretarCnpja,
     montarResultado,
     optanteHoje,
-    precisaRegimeRegular,
-    optanteSemMei,
     raizCnpj,
     validarReceita,
+    receitaDuradoura,
     esperar,
     criarConsultor,
     criarCache,

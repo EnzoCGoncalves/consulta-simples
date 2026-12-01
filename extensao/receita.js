@@ -132,6 +132,8 @@
   // 3) formulário
   const botao = campo && [...document.querySelectorAll('button')].find((b) => /consultar/i.test(b.textContent));
   if (!botao) return;
+  // O formulário não usa o cookie que cresce: apagar sempre, inclusive depois de captcha recusado ou resultado não anotado.
+  await pedir({ tipo: 'cookie' }).catch(() => null);
   const erros = [
     ...new Set(
       [...document.querySelectorAll(ERROS)]

@@ -7,14 +7,52 @@ const CNPJ = /^[0-9A-Z]{12}\d{2}$/;
 
 const lerEstado = () => chrome.storage.local.get({ fila: [], indice: 0, rodando: false, janela: null, pulados: [] });
 
-async function limparCookie() {
+// Os cookies do portal não são "secure": sem a permissão http:// no manifesto, o Chrome os esconde daqui.
+/** `tudo`: apaga todos os cookies desta página da Receita (só depois de um erro; o formulário cria os dele de novo). */
+async function limparCookie(tudo) {
   const todos = await chrome.cookies.getAll({ domain: HOST });
   await Promise.all(
     todos
-      .filter((c) => c.name.startsWith(COOKIE_QUE_CRESCE))
+      .filter((c) => tudo || c.name.startsWith(COOKIE_QUE_CRESCE))
       .map((c) => chrome.cookies.remove({ url: `https://${c.domain.replace(/^\./, '')}${c.path}`, name: c.name }))
   );
 }
+
+const TENTATIVAS = 3;
+const recuperando = new Set();
+
+/** No erro 431 o Chrome mostra a página de erro dele, onde o receita.js não roda: quem limpa e volta é daqui. */
+async function recuperarErro(abaId) {
+  if (recuperando.has(abaId)) return;
+  recuperando.add(abaId);
+  try {
+    const { janela, rodando, falhas } = await chrome.storage.local.get({ janela: null, rodando: false, falhas: 0 });
+    const aba = await chrome.tabs.get(abaId);
+    if (!rodando || aba.windowId !== janela || !(aba.url || '').startsWith(`https://${HOST}/`)) return;
+    try {
+      await chrome.scripting.executeScript({ target: { tabId: abaId }, func: () => true });
+      return; // é a página normal
+    } catch (e) {
+      if (!/error page/i.test(String(e && e.message))) return;
+    }
+    if (falhas >= TENTATIVAS) {
+      await chrome.storage.local.set({ rodando: false, falhas: 0 }); // o site volta a oferecer "Continuar"
+      return;
+    }
+    await chrome.storage.local.set({ falhas: falhas + 1 });
+    await limparCookie(true);
+    await new Promise((r) => setTimeout(r, 1000 * (falhas + 1)));
+    await chrome.tabs.update(abaId, { url: URL_CONSULTA });
+  } catch (e) {
+    /* a aba foi fechada */
+  } finally {
+    recuperando.delete(abaId);
+  }
+}
+
+chrome.tabs.onUpdated.addListener((abaId, mudou) => {
+  if (mudou.status === 'complete') recuperarErro(abaId);
+});
 
 async function abrirJanela() {
   const { janela } = await lerEstado();
@@ -44,8 +82,8 @@ async function tratarSite(msg) {
   if (msg.tipo === 'iniciar') {
     const fila = (Array.isArray(msg.fila) ? msg.fila : []).filter((c) => typeof c === 'string' && CNPJ.test(c)).slice(0, 50000);
     if (!fila.length) return { erro: 'lista vazia' };
-    await chrome.storage.local.set({ fila, indice: 0, rodando: true, pulados: [] });
-    await limparCookie();
+    await chrome.storage.local.set({ fila, indice: 0, rodando: true, pulados: [], falhas: 0 });
+    await limparCookie(true);
     await abrirJanela();
     return { total: fila.length };
   }
@@ -66,7 +104,10 @@ async function tratarReceita(msg, aba) {
   const e = await lerEstado();
   if (!aba || aba.windowId !== e.janela) return { minha: false };
   const item = e.rodando ? e.fila[e.indice] : null;
-  if (msg.tipo === 'vez') return { minha: true, cnpj: item || null, indice: e.indice, total: e.fila.length };
+  if (msg.tipo === 'vez') {
+    await chrome.storage.local.set({ falhas: 0 }); // a página abriu
+    return { minha: true, cnpj: item || null, indice: e.indice, total: e.fila.length };
+  }
   if (msg.tipo === 'cookie') {
     await limparCookie();
     return {};

@@ -151,13 +151,9 @@
     .trilho { height: 10px; border-radius: 99px; background: var(--borda); overflow: hidden; }
     .trilho > div { height: 100%; width: 0; background: var(--primaria); transition: width .3s; }
     #textoProgresso { margin: 8px 0 0; font-weight: 600; }
-    .bloco-ibs { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--borda); }
-    .trilho.fino { height: 6px; }
-    .trilho.fino > div { background: var(--atencao); }
     .texto-ibs { margin: 6px 0 0; font-weight: 600; font-size: .94rem; }
     .link-botao { appearance: none; border: 0; background: none; padding: 0; font: inherit; color: var(--primaria); text-decoration: underline; cursor: pointer; }
     .link-botao:disabled { color: var(--suave); text-decoration: none; cursor: default; }
-    td.aguardando { color: var(--suave); font-style: italic; }
     .detalhe { margin: 2px 0 0; color: var(--suave); font-size: .9rem; min-height: 1.4em; }
 
     .tabela-cab { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; margin-bottom: 10px; }
@@ -179,12 +175,6 @@
     tr.invalido td { background: var(--erro-fundo); }
     tr.consultando td { background: var(--linha-ativa); }
     tr.pendente td:not(.num):not(.cnpj):not(:nth-child(2)) { color: var(--suave); }
-
-    .ac-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin: 12px 0 14px; }
-    .ac-campos label { display: flex; flex-direction: column; justify-content: space-between; gap: 4px; font-size: .92rem; }
-    .ac-campos input, .ac-campos select { width: 100%; min-height: 40px; padding: 6px 8px; font: inherit; border: 1px solid var(--borda); border-radius: 6px; background: var(--cartao); color: var(--texto); }
-    .ac-campos :disabled { opacity: .5; }
-    .ac-escolhendo, .ac-escolhendo * { cursor: crosshair !important; }
 
     footer { padding: 0 0 32px; color: var(--suave); font-size: .85rem; }
     footer p { margin: 4px 0; }
@@ -231,12 +221,6 @@
 
     <section class="cartao" aria-labelledby="t2">
       <h2 id="t2"><span class="passo" aria-hidden="true">2</span> Consulte e baixe o resultado</h2>
-      <label class="opcao-ibs">
-        <input id="ibsCbs" type="checkbox">
-        <span><b>Buscar IBS/CBS na CNPJá</b> para as optantes do Simples (opcional: o que ela não responder vai para a verificação semi-manual). Roda numa fila própria, em paralelo: o Simples fica pronto antes, mas a CNPJá aceita só 5 consultas por minuto (≈ 12,5 s por empresa).
-          Matriz e filiais são consultadas uma vez só, e os MEIs são pulados, porque não podem optar pelo Regime Regular.
-          Se não houver opção registrada, a coluna continua “Verificar no portal do Simples Nacional” e a Observação mostra de quando é o cadastro da CNPJá.</span>
-      </label>
       <div class="acoes">
         <button id="iniciar" class="botao principal" type="button" disabled>Iniciar consulta</button>
         <button id="cancelar" class="botao perigo" type="button" hidden>Cancelar consulta</button>
@@ -253,17 +237,13 @@
           <input id="reaproveitar" type="number" min="0" max="7" step="1" value="3" inputmode="numeric"> dias</label>
         <p>Vale para Simples, SIMEI e IBS/CBS. CNPJs já consultados nesse prazo saem na hora, com a data da consulta original na Observação. Use 0 para consultar tudo de novo.
           Falhas e “não encontrado” nunca são reaproveitados.</p>
+        <p>O que foi consultado na Receita depois do prazo de opção (dezembro a fevereiro, junho a agosto) vale por mais tempo, se a empresa continuar no Simples e não tiver outro evento futuro: “Optante a partir de…” até abrir o próximo prazo (março ou setembro) e “Não optante” por 30 dias, sem passar dessa data. Com 0 dias, isso também é desligado.</p>
         <p><span id="infoCache"></span> <button id="limparCache" class="link-botao" type="button">Apagar resultados guardados</button></p>
       </details>
       <div id="progresso" class="progresso" hidden>
         <div id="barraTrilho" class="trilho" role="progressbar" aria-label="Progresso do Simples e SIMEI" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="barra"></div></div>
         <p id="textoProgresso" aria-live="polite"></p>
         <p id="detalhe" class="detalhe"></p>
-        <div id="blocoIbs" class="bloco-ibs" hidden>
-          <div id="barraIbsTrilho" class="trilho fino" role="progressbar" aria-label="Progresso do IBS/CBS na CNPJá" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="barraIbs"></div></div>
-          <p id="textoIbs" class="texto-ibs" aria-live="polite"></p>
-          <p id="detalheIbs" class="detalhe"></p>
-        </div>
       </div>
     </section>
 
@@ -331,27 +311,6 @@
         </table>
       </div>
     </section>
-
-    <section id="autoClicker" class="cartao" aria-labelledby="t5" hidden>
-      <h2 id="t5">Auto clicker</h2>
-      <p class="dica" style="margin-top:0">Repete o clique em um item <b>desta página</b>. Não alcança outras janelas ou abas, como a da Receita.</p>
-      <div class="ac-campos">
-        <label>Intervalo entre cliques (segundos)
-          <input id="acIntervalo" type="number" min="0.1" max="3600" step="0.1" value="1" inputmode="decimal"></label>
-        <label>Esperar antes de começar (segundos)
-          <input id="acEspera" type="number" min="0" max="3600" step="0.5" value="3" inputmode="decimal"></label>
-        <label>Quantidade de cliques (0 = até parar)
-          <input id="acVezes" type="number" min="0" max="100000" step="1" value="10" inputmode="numeric"></label>
-        <label>Tipo de clique
-          <select id="acTipo"><option value="simples">Simples</option><option value="duplo">Duplo</option></select></label>
-      </div>
-      <div class="acoes">
-        <button id="acEscolher" class="botao" type="button">Escolher onde clicar</button>
-        <button id="acIniciar" class="botao principal" type="button" disabled>Iniciar auto clicker</button>
-        <button id="acParar" class="botao perigo" type="button" hidden>Parar (Esc)</button>
-      </div>
-      <p id="acStatus" class="texto-ibs" aria-live="polite"></p>
-    </section>
   </main>
 
   <footer class="conteudo">
@@ -367,6 +326,5 @@
           crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <script src="js/nucleo.js"></script>
   <script src="js/app.js"></script>
-  <script src="js/autoclicker.js"></script>
 </body>
 </html>
