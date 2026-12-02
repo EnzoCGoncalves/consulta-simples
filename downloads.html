@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="Baixe a extensão da Consulta Simples para Chrome e Edge e veja como instalar, passo a passo.">
+  <title>Downloads – Consulta Simples em Lote</title>
+  <link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+  <header class="topo">
+    <div class="conteudo">
+      <nav class="abas" aria-label="Páginas do site">
+        <a href="index.html">Consulta em lote</a>
+        <a href="downloads.html" aria-current="page">Downloads</a>
+      </nav>
+      <h1>Downloads</h1>
+      <p>A extensão para o Chrome e o Edge que faz a verificação semi-manual do IBS e da CBS no portal da Receita, e como instalar.</p>
+    </div>
+  </header>
+
+  <main class="conteudo">
+    <section class="cartao" aria-labelledby="tExtensao">
+      <h2 id="tExtensao">Extensão Consulta Simples</h2>
+      <p style="margin:0">Abre a Consulta Optantes da Receita com o CNPJ já preenchido e traz o resultado de volta para o site.
+        Quem clica em <b>Consultar</b> e resolve o captcha continua sendo você.</p>
+      <div class="download">
+        <button id="baixarExtensao" class="botao principal" type="button">Baixar a extensão (.zip)</button>
+        <span id="versao" class="versao"></span>
+      </div>
+      <p id="statusExtensao" class="texto-ibs" aria-live="polite"></p>
+      <p class="dica">A instalação é feita pelo modo do desenvolvedor, fora da loja do Chrome. Por isso a extensão não se atualiza sozinha: quando sair uma versão nova, veja <a href="#atualizar">Como atualizar</a>.</p>
+    </section>
+
+    <section class="cartao" aria-labelledby="tInstalar">
+      <h2 id="tInstalar">Como instalar (uma vez só)</h2>
+      <ol class="passos">
+        <li>
+          <h3>Baixe o arquivo</h3>
+          <p>Clique em <b>Baixar a extensão (.zip)</b>, aqui em cima. O arquivo <b>consulta-simples-extensao.zip</b> vai para a pasta <b>Downloads</b>.</p>
+        </li>
+
+        <li>
+          <h3>Extraia o arquivo</h3>
+          <p>Na pasta Downloads, clique com o botão direito em <b>consulta-simples-extensao.zip</b> e escolha <b>Extrair Tudo…</b></p>
+          <figure class="figura">
+            <img src="img/instalar/1-extrair.svg" width="760" height="330" loading="lazy"
+                 alt="Pasta Downloads do Windows com o arquivo consulta-simples-extensao.zip selecionado e o menu do botão direito aberto, com a opção Extrair Tudo destacada.">
+          </figure>
+          <p>Na janela que abrir, troque o destino para uma pasta que você não vai apagar, como <b>Documentos</b>, e clique em <b>Extrair</b>.</p>
+          <figure class="figura">
+            <img src="img/instalar/2-destino.svg" width="760" height="300" loading="lazy"
+                 alt="Janela Extrair Pastas Compactadas com o destino C:\Users\Você\Documents\consulta-simples-extensao destacado e o cursor sobre o botão Extrair.">
+          </figure>
+          <div class="aviso"><strong>Não apague nem mova essa pasta depois.</strong>
+            <p>O Chrome usa a extensão direto dela. Se a pasta sumir, a extensão para de funcionar.</p></div>
+        </li>
+
+        <li>
+          <h3>Abra a página de extensões e ligue o Modo do desenvolvedor</h3>
+          <p>Copie o endereço abaixo e cole na barra de endereço do navegador. O navegador não deixa abrir essa página por um link.</p>
+          <div class="copiar">
+            <code id="endereco" class="endereco">chrome://extensions</code>
+            <button id="copiarEndereco" class="botao pequeno" type="button">Copiar</button>
+          </div>
+          <p>No canto de cima, à direita, ligue o <b>Modo do desenvolvedor</b>.</p>
+          <figure class="figura">
+            <img src="img/instalar/3-modo-desenvolvedor.svg" width="760" height="330" loading="lazy"
+                 alt="Página chrome://extensions com a chave Modo do desenvolvedor, no canto superior direito, destacada.">
+          </figure>
+          <p class="dica">No Edge o endereço é <b>edge://extensions</b> e o Modo de desenvolvedor fica no menu da esquerda. Os botões dos próximos passos têm nomes parecidos.</p>
+        </li>
+
+        <li>
+          <h3>Carregue a pasta da extensão</h3>
+          <p>Clique em <b>Carregar sem compactação</b>, que aparece logo abaixo depois de ligar o modo do desenvolvedor.</p>
+          <figure class="figura">
+            <img src="img/instalar/4-carregar.svg" width="760" height="330" loading="lazy"
+                 alt="Página de extensões com o Modo do desenvolvedor ligado e o botão Carregar sem compactação destacado.">
+          </figure>
+          <p>Escolha a pasta que você extraiu no passo 2 (a que tem o arquivo <b>manifest.json</b> dentro) e clique em <b>Selecionar pasta</b>.</p>
+          <figure class="figura">
+            <img src="img/instalar/5-selecionar-pasta.svg" width="760" height="380" loading="lazy"
+                 alt="Janela de escolha de pasta aberta em Documentos, com a pasta consulta-simples-extensao selecionada e o cursor sobre o botão Selecionar pasta.">
+          </figure>
+          <p>A extensão <b>Consulta Simples – IBS/CBS na Receita</b> aparece na lista, já ligada.</p>
+        </li>
+
+        <li>
+          <h3>Fixe o ícone na barra</h3>
+          <p>Clique na peça de quebra-cabeça, ao lado da barra de endereço, e depois no alfinete ao lado de <b>Consulta Simples</b>. Assim o ícone fica sempre à vista.</p>
+          <figure class="figura">
+            <img src="img/instalar/6-fixar.svg" width="760" height="300" loading="lazy"
+                 alt="Menu de extensões aberto pela peça de quebra-cabeça (1), com o alfinete ao lado de Consulta Simples destacado (2).">
+          </figure>
+        </li>
+
+        <li>
+          <h3>Conecte ao site</h3>
+          <p>Abra a aba <a href="index.html">Consulta em lote</a> e clique no ícone da extensão. Quando conecta, aparece <b>OK</b> em verde no ícone.
+            Se recarregar a página, clique no ícone de novo.</p>
+          <figure class="figura">
+            <img src="img/instalar/7-conectado.svg" width="760" height="300" loading="lazy"
+                 alt="Site da Consulta Simples aberto, com o ícone da extensão mostrando OK em verde e a mensagem Extensão conectada.">
+          </figure>
+        </li>
+      </ol>
+    </section>
+
+    <section id="atualizar" class="cartao" aria-labelledby="tAtualizar">
+      <h2 id="tAtualizar">Como atualizar para uma versão nova</h2>
+      <ol class="passos">
+        <li><p style="margin-top:3px">Baixe o .zip de novo nesta página.</p></li>
+        <li><p style="margin-top:3px">Extraia para a <b>mesma pasta</b> de antes. Quando o Windows perguntar, escolha <b>Substituir os arquivos no destino</b>.</p></li>
+        <li><p style="margin-top:3px">Em <b>chrome://extensions</b>, clique na seta circular (Recarregar) no quadro da Consulta Simples.</p></li>
+      </ol>
+      <p class="dica">Usando a mesma pasta, os resultados guardados na extensão continuam lá. Se extrair em outra pasta e carregar de novo, o Chrome trata como outra extensão: remova a antiga.</p>
+    </section>
+
+    <section class="cartao" aria-labelledby="tDuvidas">
+      <h2 id="tDuvidas">Se algo der errado</h2>
+      <dl class="duvidas">
+        <dt>O Chrome diz que falta o arquivo de manifesto</dt>
+        <dd>A pasta escolhida não é a certa. Escolha a que tem o <b>manifest.json</b> direto dentro, e não o .zip nem uma pasta acima dela.</dd>
+        <dt>Não aparece o botão Carregar sem compactação</dt>
+        <dd>O Modo do desenvolvedor está desligado (passo 3).</dd>
+        <dt>O ícone mostra um ? vermelho</dt>
+        <dd>O clique foi em outra aba. Clique no ícone com a aba da Consulta em lote aberta.</dd>
+        <dt>A extensão sumiu ou mostra erro depois de um tempo</dt>
+        <dd>A pasta foi apagada ou movida. Extraia o .zip de novo, no mesmo lugar, e recarregue a extensão (ou carregue de novo, se ela tiver sumido da lista).</dd>
+        <dt>O navegador diz que foi bloqueado pelo administrador</dt>
+        <dd>No computador da empresa, a TI pode bloquear extensões fora da loja. Peça para liberarem.</dd>
+      </dl>
+    </section>
+  </main>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"
+          integrity="sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG"
+          crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script src="js/downloads.js"></script>
+</body>
+</html>
