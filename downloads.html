@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <meta name="description" content="Baixe a extensão da Consulta Simples para Chrome e Edge e veja como instalar, passo a passo.">
+  <meta name="description" content="Baixe a extensão da Consulta Simples para Chrome e Edge e o Meu Auto Clicker, e veja como instalar, passo a passo.">
   <title>Downloads – Consulta Simples em Lote</title>
   <link rel="stylesheet" href="css/site.css">
 </head>
@@ -16,25 +16,46 @@
         <a href="downloads.html" aria-current="page">Downloads</a>
       </nav>
       <h1>Downloads</h1>
-      <p>A extensão para o Chrome e o Edge que faz a verificação semi-manual do IBS e da CBS no portal da Receita, e como instalar.</p>
+      <p>Os programas para baixar e como instalar cada um.</p>
     </div>
   </header>
 
   <main class="conteudo">
-    <section class="cartao" aria-labelledby="tExtensao">
-      <h2 id="tExtensao">Extensão Consulta Simples</h2>
-      <p style="margin:0">Abre a Consulta Optantes da Receita com o CNPJ já preenchido e traz o resultado de volta para o site.
-        Quem clica em <b>Consultar</b> e resolve o captcha continua sendo você.</p>
-      <div class="download">
-        <button id="baixarExtensao" class="botao principal" type="button">Baixar a extensão (.zip)</button>
-        <span id="versao" class="versao"></span>
-      </div>
-      <p id="statusExtensao" class="texto-ibs" aria-live="polite"></p>
-      <p class="dica">A instalação é feita pelo modo do desenvolvedor, fora da loja do Chrome. Por isso a extensão não se atualiza sozinha: quando sair uma versão nova, veja <a href="#atualizar">Como atualizar</a>.</p>
-    </section>
+    <div class="grade-downloads">
+      <section class="cartao" aria-labelledby="tExtensao">
+        <h2 id="tExtensao">Extensão Consulta Simples</h2>
+        <p style="margin:0">Para Chrome e Edge. Abre a Consulta Optantes da Receita com o CNPJ já preenchido e traz o resultado de volta para o site.
+          Quem clica em <b>Consultar</b> e resolve o captcha continua sendo você.</p>
+        <div class="download">
+          <button id="baixarExtensao" class="botao principal" type="button">Baixar a extensão (.zip)</button>
+          <span id="versao" class="versao"></span>
+        </div>
+        <p id="statusExtensao" class="texto-ibs" aria-live="polite"></p>
+        <p class="dica">A instalação é feita pelo modo do desenvolvedor, fora da loja do Chrome, então a extensão não se atualiza sozinha.
+          Veja <a href="#instalar">Como instalar</a> e <a href="#atualizar">Como atualizar</a>.</p>
+      </section>
 
-    <section class="cartao" aria-labelledby="tInstalar">
-      <h2 id="tInstalar">Como instalar (uma vez só)</h2>
+      <section class="cartao" aria-labelledby="tAutoClicker">
+        <h2 id="tAutoClicker">Meu Auto Clicker</h2>
+        <p style="margin:0">Programa para Windows que clica sozinho no lugar do mouse.</p>
+        <ul class="recursos">
+          <li>Clique simples ou duplo, com o botão esquerdo, do meio ou direito</li>
+          <li>Intervalo de 1 milissegundo até horas</li>
+          <li>Repete até você parar ou por um número de cliques</li>
+          <li>Clica onde o mouse estiver ou em um ponto fixo</li>
+          <li>Mouse fantasma: clica em outra janela e deixa o seu mouse livre</li>
+          <li>Liga e desliga por uma tecla de atalho (padrão: F8)</li>
+        </ul>
+        <div class="download">
+          <a id="baixarAutoClicker" class="botao principal" href="https://github.com/EnzoCGoncalves/Auto-Clicker/releases/latest/download/MeuAutoClicker.exe">Baixar o Meu Auto Clicker (.exe)</a>
+          <span id="versaoAutoClicker" class="versao"></span>
+        </div>
+        <p class="dica">Para Windows de 64 bits. Não precisa instalar: veja <a href="#autoclicker">Como abrir</a>.</p>
+      </section>
+    </div>
+
+    <section id="instalar" class="cartao" aria-labelledby="tInstalar">
+      <h2 id="tInstalar">Como instalar a extensão (uma vez só)</h2>
       <ol class="passos">
         <li>
           <h3>Baixe o arquivo</h3>
@@ -109,7 +130,7 @@
     </section>
 
     <section id="atualizar" class="cartao" aria-labelledby="tAtualizar">
-      <h2 id="tAtualizar">Como atualizar para uma versão nova</h2>
+      <h2 id="tAtualizar">Como atualizar a extensão</h2>
       <ol class="passos">
         <li><p style="margin-top:3px">Baixe o .zip de novo nesta página.</p></li>
         <li><p style="margin-top:3px">Extraia para a <b>mesma pasta</b> de antes. Quando o Windows perguntar, escolha <b>Substituir os arquivos no destino</b>.</p></li>
@@ -119,7 +140,7 @@
     </section>
 
     <section class="cartao" aria-labelledby="tDuvidas">
-      <h2 id="tDuvidas">Se algo der errado</h2>
+      <h2 id="tDuvidas">Se algo der errado com a extensão</h2>
       <dl class="duvidas">
         <dt>O Chrome diz que falta o arquivo de manifesto</dt>
         <dd>A pasta escolhida não é a certa. Escolha a que tem o <b>manifest.json</b> direto dentro, e não o .zip nem uma pasta acima dela.</dd>
@@ -132,6 +153,31 @@
         <dt>O navegador diz que foi bloqueado pelo administrador</dt>
         <dd>No computador da empresa, a TI pode bloquear extensões fora da loja. Peça para liberarem.</dd>
       </dl>
+    </section>
+
+    <section id="autoclicker" class="cartao" aria-labelledby="tAbrirAutoClicker">
+      <h2 id="tAbrirAutoClicker">Como abrir o Meu Auto Clicker</h2>
+      <ol class="passos">
+        <li>
+          <h3>Baixe o arquivo</h3>
+          <p>Clique em <b>Baixar o Meu Auto Clicker (.exe)</b>, lá em cima. O arquivo <b>MeuAutoClicker.exe</b> vai para a pasta <b>Downloads</b>.</p>
+          <p>Se o navegador avisar que o arquivo não é comum ou pode ser perigoso, abra a lista de downloads e escolha <b>Manter</b>.</p>
+        </li>
+        <li>
+          <h3>Abra o programa</h3>
+          <p>Dê dois cliques em <b>MeuAutoClicker.exe</b>. Não precisa instalar: o programa é o próprio arquivo. Se quiser, mova o arquivo para uma pasta fixa, como Documentos.</p>
+        </li>
+        <li>
+          <h3>Se o Windows avisar, libere o programa</h3>
+          <p>Pode aparecer a tela azul <b>O Windows protegeu o computador</b>. Ela aparece para programas sem assinatura digital.
+            Clique em <b>Mais informações</b> e depois em <b>Executar assim mesmo</b>.</p>
+          <figure class="figura">
+            <img src="img/instalar/8-smartscreen.svg" width="760" height="330" loading="lazy"
+                 alt="Tela O Windows protegeu o computador: primeiro o link Mais informações (1), depois o botão Executar assim mesmo (2), com Aplicativo MeuAutoClicker.exe.">
+          </figure>
+          <p class="dica">Com o programa aberto, a tecla <b>F8</b> liga e desliga os cliques. Dá para trocar a tecla no próprio programa.</p>
+        </li>
+      </ol>
     </section>
   </main>
 

@@ -193,6 +193,9 @@ footer { padding: 0 0 32px; color: var(--suave); font-size: .85rem; }
 footer p { margin: 4px 0; }
 
 /* Página de downloads */
+.grade-downloads { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; }
+.recursos { margin: 8px 0 0; padding-left: 20px; color: var(--suave); font-size: .94rem; }
+a.botao { display: inline-flex; align-items: center; text-decoration: none; }
 .download { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 14px; }
 .download .versao { color: var(--suave); font-size: .92rem; }
 .passos { list-style: none; counter-reset: passo; margin: 0; padding: 0; display: grid; gap: 32px; }
