@@ -26,6 +26,8 @@ alter table public.perfis enable row level security;
 -- O site só lê. Criar, editar e remover passa pela função /api/admin da Vercel, que usa a chave secreta.
 revoke all on public.empresas, public.perfis from anon, authenticated;
 grant select on public.empresas, public.perfis to authenticated;
+grant usage on schema public to service_role;
+grant select, insert, update, delete on public.empresas, public.perfis to service_role;
 
 create function public.eh_admin() returns boolean
 language sql stable security definer set search_path = ''

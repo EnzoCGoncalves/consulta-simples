@@ -74,9 +74,23 @@ function cnpj(valor) {
 // ------------------------------------------------------------ erros do Supabase
 
 function erroBanco(e, duplicado) {
-  if (e && e.code === '23505' && duplicado) return new ErroAdmin(duplicado, 409);
+  const codigo = (e && e.code) || '';
+  if (codigo === '23505' && duplicado) return new ErroAdmin(duplicado, 409);
   console.error('Supabase (banco):', e);
-  return new ErroAdmin('Não deu para gravar no banco. Tente de novo.', 502);
+  if (codigo === '42501') {
+    return new ErroAdmin('O banco recusou a chave do servidor (código 42501). Rode supabase/3-permissoes.sql no SQL Editor do Supabase.', 502);
+  }
+  return new ErroAdmin(`Erro no banco de dados${/^[0-9A-Z]{5,8}$/.test(codigo) ? ` (código ${codigo})` : ''}. Tente de novo.`, 502);
+}
+
+/** A chave pública no lugar da secreta faz tudo parar com "permissão negada": melhor avisar direto. */
+function chavePublica(chave) {
+  if (/^sb_publishable_/i.test(chave)) return true;
+  try {
+    return JSON.parse(Buffer.from(chave.split('.')[1], 'base64url').toString()).role === 'anon';
+  } catch (e) {
+    return false;
+  }
 }
 
 function erroAuth(e) {
@@ -233,6 +247,12 @@ function criarTratador({ criarCliente, ambiente = process.env }) {
       const url = ambiente.SUPABASE_URL;
       const chave = ambiente.SUPABASE_SECRET_KEY;
       if (!url || !chave) throw new ErroAdmin('Falta configurar SUPABASE_URL e SUPABASE_SECRET_KEY na Vercel.', 500);
+      if (chavePublica(chave)) {
+        throw new ErroAdmin('SUPABASE_SECRET_KEY na Vercel está com a chave pública. Troque pela chave secreta (sb_secret_...) e faça Redeploy.', 500);
+      }
+      if (!/^https:\/\/[^\s/]+\/?$/i.test(url)) {
+        throw new ErroAdmin('SUPABASE_URL na Vercel está errada: use o endereço do projeto (https://xxxx.supabase.co).', 500);
+      }
       const m = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization || '');
       if (!m) throw new ErroAdmin('Entre no sistema de novo.', 401);
       const sb = criarCliente(url, chave);
