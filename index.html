@@ -25,13 +25,6 @@
   </header>
 
   <main class="conteudo">
-    <section class="aviso" aria-label="De onde vêm os dados">
-      <strong>De onde vêm os dados</strong>
-      <p>As informações vêm da base pública de CNPJ da Receita Federal (dados abertos), consultada pela API Minha Receita (reservas: BrasilAPI e CNPJá). Essa base é atualizada periodicamente: <b>não é uma consulta em tempo real</b>.
-        Para empresas optantes do Simples, a situação no Regime Regular do IBS e da CBS precisa ser conferida no
-        <a href="https://www8.receita.fazenda.gov.br/SimplesNacional/aplicacoes.aspx?id=21" target="_blank" rel="noopener noreferrer">portal do Simples Nacional</a>.</p>
-    </section>
-
     <section class="cartao" aria-labelledby="t1">
       <h2 id="t1"><span class="passo" aria-hidden="true">1</span> Envie a planilha</h2>
       <label id="zona" class="zona" for="arquivo">
@@ -151,7 +144,7 @@
 
   <footer class="conteudo">
     <p>A planilha é lida e gerada no seu próprio navegador; só os números de CNPJ são enviados às APIs públicas (Minha Receita; reservas: BrasilAPI e CNPJá). Os resultados reaproveitáveis ficam guardados só neste navegador.</p>
-    <p>Este site usa as cópias públicas dos dados abertos do CNPJ. A consulta no portal da Receita é opcional: roda no seu navegador, pela extensão, e é você quem confirma cada consulta e resolve o captcha.</p>
+    <p>Este site usa as cópias públicas dos dados abertos do CNPJ da Receita Federal, atualizadas periodicamente: não é uma consulta em tempo real. A consulta no portal da Receita é opcional: roda no seu navegador, pela extensão, e é você quem confirma cada consulta e resolve o captcha.</p>
   </footer>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"
