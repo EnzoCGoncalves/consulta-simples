@@ -162,6 +162,25 @@ const ACOES = {
     return { empresa: data };
   },
 
+  /** Apaga a empresa e os usuários dela. Não dá para desfazer. */
+  async excluirEmpresa(sb, dados, admin) {
+    const id = uuid(dados.id, 'Empresa');
+    if (id === admin.empresaId) throw new ErroAdmin('Não dá para excluir a empresa do administrador.');
+    await buscarEmpresa(sb, id);
+    const { data: perfis, error } = await sb.from('perfis').select('id, papel').eq('empresa_id', id);
+    if (error) throw erroBanco(error);
+    if ((perfis || []).some((p) => p.papel === 'admin')) {
+      throw new ErroAdmin('Esta empresa tem um administrador. Tire o papel de administrador dele no Supabase antes.');
+    }
+    for (const p of perfis || []) {
+      const { error: e } = await sb.auth.admin.deleteUser(p.id); // o perfil sai junto (on delete cascade)
+      if (e && e.code !== 'user_not_found') throw erroAuth(e);
+    }
+    const { error: e } = await sb.from('empresas').delete().eq('id', id);
+    if (e) throw erroBanco(e);
+    return { excluida: id, usuarios: (perfis || []).length };
+  },
+
   async criarUsuario(sb, dados) {
     const empresaId = uuid(dados.empresaId, 'Empresa');
     const nome = texto(dados.nome, 'Nome');

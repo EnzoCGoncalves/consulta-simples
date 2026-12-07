@@ -131,7 +131,8 @@
 
   // ------------------------------------------------------------ lista de empresas
 
-  async function carregar() {
+  /** Recarrega a lista. `mensagem`: aviso de sucesso em cima da lista (ex.: empresa excluída). */
+  async function carregar(mensagem) {
     let r;
     try {
       r = await S.obterCliente()
@@ -142,7 +143,7 @@
       r = { error: e };
     }
     if (r.error) return caixa(el.avisoLista, 'erro', 'Não deu para carregar as empresas. Recarregue a página.');
-    caixa(el.avisoLista, '', '');
+    caixa(el.avisoLista, 'ok', typeof mensagem === 'string' ? mensagem : '');
     estado.empresas = r.data.map((e) => Object.assign({}, e, { perfis: e.perfis || [] }));
     desenhar();
   }
@@ -292,9 +293,28 @@
           return e.ativa ? 'Acesso suspenso: os usuários desta empresa não conseguem mais entrar.' : 'Acesso reativado.';
         });
       });
-      situacao = h('div', { class: 'acoes', style: 'margin-top:14px' }, alternar);
+      const excluir = h('button', { type: 'button', class: 'botao perigo' }, 'Excluir empresa');
+      excluir.addEventListener('click', async () => {
+        const n = e.perfis.length;
+        const pergunta = n
+          ? `Excluir a empresa ${e.nome}?\n\n${n === 1 ? 'O usuário dela também será apagado e perde' : `Os ${n} usuários dela também serão apagados e perdem`} o acesso. Não dá para desfazer.`
+          : `Excluir a empresa ${e.nome}? Não dá para desfazer.`;
+        if (!confirm(pergunta)) return;
+        excluir.disabled = true;
+        caixa(aviso, '', '');
+        try {
+          await chamar('excluirEmpresa', { id: e.id });
+          estado.abertas.delete(e.id);
+          estado.avisos.delete(e.id);
+          await carregar(`${e.nome} foi excluída${n ? `, junto com ${plural(n, 'usuário', 'usuários')}` : ''}.`);
+        } catch (err) {
+          caixa(aviso, 'erro', err.message);
+          excluir.disabled = false;
+        }
+      });
+      situacao = h('div', { class: 'acoes', style: 'margin-top:14px' }, alternar, excluir);
     }
-    return h('details', { class: 'mais' }, h('summary', null, 'Dados da empresa e acesso'), form, situacao);
+    return h('details', { class: 'mais' }, h('summary', null, 'Editar, suspender ou excluir a empresa'), form, situacao);
   }
 
   // ------------------------------------------------------------ nova empresa
