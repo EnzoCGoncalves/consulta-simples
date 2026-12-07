@@ -1,0 +1,11 @@
+{
+  "name": "consulta-simples",
+  "private": true,
+  "description": "Consulta do Simples Nacional em lote. Site estático; a pasta api/ roda como função na Vercel.",
+  "engines": {
+    "node": "24.x"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "2.120.0"
+  }
+}

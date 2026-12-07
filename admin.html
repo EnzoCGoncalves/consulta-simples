@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="pt-BR" class="carregando" data-exigir="admin">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <title>Administração – Consulta Simples em Lote</title>
+  <link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+  <header class="topo">
+    <div class="conteudo">
+      <div class="barra-topo">
+        <nav class="abas" aria-label="Páginas do site">
+          <a href="index.html">Consulta em lote</a>
+          <a href="downloads.html">Downloads</a>
+          <a href="admin.html" aria-current="page">Administração</a>
+        </nav>
+        <div id="sessao" class="sessao" hidden></div>
+      </div>
+      <h1>Administração</h1>
+      <p>Cadastre as empresas clientes e os usuários de cada uma. Só quem for criado aqui consegue entrar no sistema.</p>
+    </div>
+  </header>
+
+  <main class="conteudo">
+    <section class="cartao" aria-labelledby="tNova">
+      <h2 id="tNova">Nova empresa</h2>
+      <form id="formEmpresa" class="form-linha" novalidate>
+        <label class="campo">Nome da empresa
+          <input id="nomeEmpresa" type="text" maxlength="120" autocomplete="off" required></label>
+        <label class="campo">CNPJ (opcional)
+          <input id="cnpjEmpresa" type="text" maxlength="18" autocomplete="off" spellcheck="false"></label>
+        <button class="botao principal" type="submit">Cadastrar empresa</button>
+      </form>
+      <div id="avisoEmpresa" role="status" hidden></div>
+    </section>
+
+    <section class="cartao" aria-labelledby="tEmpresas">
+      <div class="tabela-cab">
+        <h2 id="tEmpresas">Empresas</h2>
+        <span id="contagem" class="suave"></span>
+      </div>
+      <label class="campo busca">Procurar
+        <input id="busca" type="search" placeholder="Nome, CNPJ, usuário ou e-mail" autocomplete="off"></label>
+      <div id="avisoLista" role="alert" hidden></div>
+      <div id="lista" class="lista-empresas"><p class="dica">Carregando…</p></div>
+    </section>
+  </main>
+
+  <dialog id="dialogoSenha" class="dialogo" aria-labelledby="tSenha">
+    <h2 id="tSenha">Dados de acesso</h2>
+    <p id="senhaTitulo" style="margin-top:0"></p>
+    <pre id="senhaDados" class="endereco dados-acesso"></pre>
+    <p class="dica">A senha temporária só aparece agora. Envie para a pessoa: no primeiro acesso ela cria a própria senha.</p>
+    <p id="senhaCopiada" class="texto-ibs" aria-live="polite"></p>
+    <div class="acoes">
+      <button id="copiarSenha" class="botao principal" type="button">Copiar dados de acesso</button>
+      <button id="fecharSenha" class="botao" type="button">Fechar</button>
+    </div>
+  </dialog>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"
+          integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV"
+          crossorigin="anonymous"></script>
+  <script src="js/config.js"></script>
+  <script src="js/sessao.js"></script>
+  <script src="js/admin.js"></script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+# Como configurar o login (uma vez só)
+
+Esta pasta não vai para o site (está no `.vercelignore`).
+
+## 1. Supabase
+
+1. Crie o projeto em supabase.com. Região: **South America (São Paulo)**. Guarde a senha do banco.
+2. **Desligue o cadastro aberto**: em Authentication, nas configurações de login (Sign In / Providers), desmarque **Allow new users to sign up**. Assim só o administrador cria contas.
+3. Ainda em Authentication, no provedor **Email**, coloque o tamanho mínimo da senha em **8**.
+4. **SQL Editor > New query**: cole o conteúdo de `1-tabelas.sql` e clique em **Run**.
+5. **Authentication > Users > Add user > Create new user**: o seu e-mail e uma senha forte, com **Auto Confirm User** marcado.
+6. **SQL Editor**: cole `2-administrador.sql`, troque `COLOQUE-O-SEU-EMAIL-AQUI` pelo e-mail do passo 5 e clique em **Run**.
+
+## 2. Chaves
+
+Em **Project Settings**, pegue:
+
+| O quê | Onde vai |
+|---|---|
+| Project URL (`https://xxxx.supabase.co`) | `js/config.js` (`url`) e na Vercel (`SUPABASE_URL`) |
+| Chave **publishable** (`sb_publishable_...`) ou **anon** | `js/config.js` (`chave`) |
+| Chave **secret** (`sb_secret_...`) ou **service_role** | **Só** na Vercel (`SUPABASE_SECRET_KEY`). Nunca no código. |
+
+## 3. Vercel
+
+Em **Settings > Environment Variables**, crie `SUPABASE_URL` e `SUPABASE_SECRET_KEY` (Production e Preview). Depois faça um novo deploy.
+
+## 4. Teste
+
+Abra o site: deve aparecer a tela de login. Entre com o usuário do passo 5 e abra a aba **Administração**.
+
+## Se precisar
+
+- **Outro administrador**: crie o usuário pelo painel e, no SQL Editor, rode
+  `update public.perfis set papel = 'admin' where email = 'email@dela.com';`
+  (o usuário precisa ser da empresa Foxcont).
+- **Esqueceu a senha do administrador**: Authentication > Users > (usuário) > Send password recovery, ou crie outro usuário e repita o passo 6 com ele.
+- **A chave secreta vazou**: gere outra em Project Settings > API Keys, troque na Vercel e apague a antiga.

@@ -1,0 +1,251 @@
+/*
+ * Ações do painel de administração (só o administrador da Foxcont).
+ * Roda na Vercel com a chave secreta do Supabase, que nunca vai para o navegador.
+ * Fica separado de admin.js para poder ser testado sem o Supabase (arquivos com _ não viram rota na Vercel).
+ */
+'use strict';
+
+const { randomInt } = require('node:crypto');
+
+const BANIMENTO = '876000h'; // ~100 anos: o Supabase recusa o login e a renovação da sessão
+const LETRAS_SENHA = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'; // sem 0/O, 1/l/I
+const PESOS_DV1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+const PESOS_DV2 = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+const CAMPOS_EMPRESA = 'id, nome, cnpj, ativa, criada_em';
+
+class ErroAdmin extends Error {
+  constructor(mensagem, status = 400) {
+    super(mensagem);
+    this.status = status;
+  }
+}
+
+/** Senha temporária no formato Abcd-efGh-2345 (~70 bits). A pessoa troca no primeiro acesso. */
+function gerarSenha() {
+  const grupos = [];
+  for (let g = 0; g < 3; g++) {
+    let s = '';
+    for (let i = 0; i < 4; i++) s += LETRAS_SENHA[randomInt(LETRAS_SENHA.length)];
+    grupos.push(s);
+  }
+  return grupos.join('-');
+}
+
+// ------------------------------------------------------------ validação
+
+function texto(valor, campo) {
+  const s = typeof valor === 'string' ? valor.trim().replace(/\s+/g, ' ') : '';
+  if (s.length < 2 || s.length > 120) throw new ErroAdmin(`${campo}: use de 2 a 120 caracteres.`);
+  return s;
+}
+
+function email(valor) {
+  const s = typeof valor === 'string' ? valor.trim().toLowerCase() : '';
+  if (s.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)) throw new ErroAdmin('E-mail inválido.');
+  return s;
+}
+
+function uuid(valor, campo) {
+  if (typeof valor !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(valor)) {
+    throw new ErroAdmin(`${campo} inválido.`);
+  }
+  return valor.toLowerCase();
+}
+
+function digitoVerificador(base, pesos) {
+  let soma = 0;
+  for (let i = 0; i < pesos.length; i++) soma += (base.charCodeAt(i) - 48) * pesos[i];
+  const resto = soma % 11;
+  return resto < 2 ? 0 : 11 - resto;
+}
+
+/** Mesma regra de js/nucleo.js, inclusive para o CNPJ alfanumérico. Vazio = sem CNPJ. */
+function cnpj(valor) {
+  if (valor == null || String(valor).trim() === '') return null;
+  const s = String(valor).toUpperCase().replace(/[^0-9A-Z]/g, '');
+  const valido =
+    /^[0-9A-Z]{12}[0-9]{2}$/.test(s) &&
+    !/^(.)\1{13}$/.test(s) &&
+    s.slice(12) === `${digitoVerificador(s, PESOS_DV1)}${digitoVerificador(s, PESOS_DV2)}`;
+  if (!valido) throw new ErroAdmin('CNPJ inválido. Confira os números ou deixe em branco.');
+  return s;
+}
+
+// ------------------------------------------------------------ erros do Supabase
+
+function erroBanco(e, duplicado) {
+  if (e && e.code === '23505' && duplicado) return new ErroAdmin(duplicado, 409);
+  console.error('Supabase (banco):', e);
+  return new ErroAdmin('Não deu para gravar no banco. Tente de novo.', 502);
+}
+
+function erroAuth(e) {
+  const codigo = (e && e.code) || '';
+  if (codigo === 'email_exists' || codigo === 'user_already_exists' || /already been registered/i.test((e && e.message) || '')) {
+    return new ErroAdmin('Já existe um usuário com este e-mail.', 409);
+  }
+  if (codigo === 'user_not_found') return new ErroAdmin('Usuário não encontrado.', 404);
+  console.error('Supabase (auth):', e);
+  return new ErroAdmin('O Supabase recusou a operação. Tente de novo.', 502);
+}
+
+// ------------------------------------------------------------ ações
+
+async function buscarEmpresa(sb, id) {
+  const { data, error } = await sb.from('empresas').select('id, ativa').eq('id', id).maybeSingle();
+  if (error) throw erroBanco(error);
+  if (!data) throw new ErroAdmin('Empresa não encontrada.', 404);
+  return data;
+}
+
+async function buscarPerfil(sb, id) {
+  const { data, error } = await sb.from('perfis').select('id, email, papel').eq('id', id).maybeSingle();
+  if (error) throw erroBanco(error);
+  if (!data) throw new ErroAdmin('Usuário não encontrado.', 404);
+  return data;
+}
+
+/** Suspende (ou libera) o login de todos os usuários da empresa direto no Supabase Auth. */
+async function bloquearUsuarios(sb, empresaId, bloquear) {
+  const { data, error } = await sb.from('perfis').select('id').eq('empresa_id', empresaId);
+  if (error) throw erroBanco(error);
+  for (const { id } of data || []) {
+    const { error: e } = await sb.auth.admin.updateUserById(id, { ban_duration: bloquear ? BANIMENTO : 'none' });
+    if (e) throw erroAuth(e);
+  }
+}
+
+const ACOES = {
+  async criarEmpresa(sb, dados) {
+    const linha = { nome: texto(dados.nome, 'Nome da empresa'), cnpj: cnpj(dados.cnpj) };
+    const { data, error } = await sb.from('empresas').insert(linha).select(CAMPOS_EMPRESA).single();
+    if (error) throw erroBanco(error, 'Já existe uma empresa com este CNPJ.');
+    return { empresa: data };
+  },
+
+  async editarEmpresa(sb, dados, admin) {
+    const id = uuid(dados.id, 'Empresa');
+    const mudar = {};
+    if ('nome' in dados) mudar.nome = texto(dados.nome, 'Nome da empresa');
+    if ('cnpj' in dados) mudar.cnpj = cnpj(dados.cnpj);
+    if ('ativa' in dados) {
+      if (typeof dados.ativa !== 'boolean') throw new ErroAdmin('Situação inválida.');
+      if (!dados.ativa && id === admin.empresaId) throw new ErroAdmin('Não dá para suspender a empresa do administrador.');
+      mudar.ativa = dados.ativa;
+    }
+    if (!Object.keys(mudar).length) throw new ErroAdmin('Nada para alterar.');
+    await buscarEmpresa(sb, id);
+    // Primeiro o login, depois a marcação: se falhar no meio, é só repetir.
+    if ('ativa' in mudar) await bloquearUsuarios(sb, id, !mudar.ativa);
+    const { data, error } = await sb.from('empresas').update(mudar).eq('id', id).select(CAMPOS_EMPRESA).single();
+    if (error) throw erroBanco(error, 'Já existe uma empresa com este CNPJ.');
+    return { empresa: data };
+  },
+
+  async criarUsuario(sb, dados) {
+    const empresaId = uuid(dados.empresaId, 'Empresa');
+    const nome = texto(dados.nome, 'Nome');
+    const mail = email(dados.email);
+    const empresa = await buscarEmpresa(sb, empresaId);
+    if (!empresa.ativa) throw new ErroAdmin('A empresa está suspensa. Reative antes de criar usuários.');
+    const senha = gerarSenha();
+    const { data, error } = await sb.auth.admin.createUser({ email: mail, password: senha, email_confirm: true, user_metadata: { nome } });
+    if (error) throw erroAuth(error);
+    const usuario = { id: data.user.id, empresa_id: empresaId, nome, email: mail, papel: 'usuario', trocar_senha: true };
+    const { error: e } = await sb.from('perfis').insert(usuario);
+    if (e) {
+      await sb.auth.admin.deleteUser(usuario.id); // não deixa login sem perfil para trás
+      throw erroBanco(e);
+    }
+    return { usuario, senha };
+  },
+
+  async redefinirSenha(sb, dados) {
+    const id = uuid(dados.usuarioId, 'Usuário');
+    const perfil = await buscarPerfil(sb, id);
+    const senha = gerarSenha();
+    const { error } = await sb.auth.admin.updateUserById(id, { password: senha });
+    if (error) throw erroAuth(error);
+    const { error: e } = await sb.from('perfis').update({ trocar_senha: true }).eq('id', id);
+    if (e) throw erroBanco(e);
+    return { email: perfil.email, senha };
+  },
+
+  async removerUsuario(sb, dados, admin) {
+    const id = uuid(dados.usuarioId, 'Usuário');
+    if (id === admin.id) throw new ErroAdmin('Você não pode remover o próprio usuário.');
+    const perfil = await buscarPerfil(sb, id);
+    if (perfil.papel === 'admin') throw new ErroAdmin('Administradores só podem ser removidos direto no Supabase.');
+    const { error } = await sb.auth.admin.deleteUser(id); // o perfil sai junto (on delete cascade)
+    if (error) throw erroAuth(error);
+    return { removido: id };
+  },
+};
+
+// ------------------------------------------------------------ rota
+
+async function conferirAdmin(sb, token) {
+  const { data, error } = await sb.auth.getUser(token);
+  if (error || !data || !data.user) throw new ErroAdmin('Sua sessão expirou. Entre de novo.', 401);
+  const { data: perfil, error: e } = await sb
+    .from('perfis')
+    .select('id, papel, empresa_id, empresa:empresas(ativa)')
+    .eq('id', data.user.id)
+    .maybeSingle();
+  if (e) throw erroBanco(e);
+  if (!perfil || perfil.papel !== 'admin' || !(perfil.empresa && perfil.empresa.ativa)) {
+    throw new ErroAdmin('Só o administrador pode fazer isso.', 403);
+  }
+  return { id: perfil.id, empresaId: perfil.empresa_id };
+}
+
+function lerCorpo(req) {
+  let corpo;
+  try {
+    corpo = req.body; // a Vercel já entrega o JSON lido (e lança erro se vier quebrado)
+  } catch (e) {
+    corpo = null;
+  }
+  if (typeof corpo === 'string') {
+    try {
+      corpo = JSON.parse(corpo);
+    } catch (e) {
+      corpo = null;
+    }
+  }
+  if (!corpo || typeof corpo !== 'object' || Array.isArray(corpo)) throw new ErroAdmin('Pedido inválido.');
+  return corpo;
+}
+
+function criarTratador({ criarCliente, ambiente = process.env }) {
+  return async function tratar(req, res) {
+    const responder = (status, corpo) => {
+      res.statusCode = status;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(JSON.stringify(corpo));
+    };
+    try {
+      if (req.method !== 'POST') {
+        res.setHeader('Allow', 'POST');
+        throw new ErroAdmin('Use POST.', 405);
+      }
+      const url = ambiente.SUPABASE_URL;
+      const chave = ambiente.SUPABASE_SECRET_KEY;
+      if (!url || !chave) throw new ErroAdmin('Falta configurar SUPABASE_URL e SUPABASE_SECRET_KEY na Vercel.', 500);
+      const m = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization || '');
+      if (!m) throw new ErroAdmin('Entre no sistema de novo.', 401);
+      const sb = criarCliente(url, chave);
+      const admin = await conferirAdmin(sb, m[1]);
+      const corpo = lerCorpo(req);
+      if (!Object.prototype.hasOwnProperty.call(ACOES, corpo.acao)) throw new ErroAdmin('Ação desconhecida.');
+      responder(200, await ACOES[corpo.acao](sb, corpo, admin));
+    } catch (e) {
+      if (e instanceof ErroAdmin) return responder(e.status, { erro: e.message });
+      console.error(e);
+      responder(500, { erro: 'Erro inesperado no servidor.' });
+    }
+  };
+}
+
+module.exports = { criarTratador, gerarSenha, cnpj, ErroAdmin };

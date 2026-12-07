@@ -1,0 +1,4 @@
+# Não publica no site: scripts do banco e arquivos de desenvolvimento.
+supabase/
+node_modules/
+tabelas/

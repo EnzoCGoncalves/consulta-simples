@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="pt-BR" class="carregando" data-exigir="usuario">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11,10 +11,13 @@
 <body>
   <header class="topo">
     <div class="conteudo">
-      <nav class="abas" aria-label="Páginas do site">
-        <a href="index.html">Consulta em lote</a>
-        <a href="downloads.html" aria-current="page">Downloads</a>
-      </nav>
+      <div class="barra-topo">
+        <nav class="abas" aria-label="Páginas do site">
+          <a href="index.html">Consulta em lote</a>
+          <a href="downloads.html" aria-current="page">Downloads</a>
+        </nav>
+        <div id="sessao" class="sessao" hidden></div>
+      </div>
       <h1>Downloads</h1>
       <p>Os programas para baixar e como instalar cada um.</p>
     </div>
@@ -181,6 +184,11 @@
     </section>
   </main>
 
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"
+          integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV"
+          crossorigin="anonymous"></script>
+  <script src="js/config.js"></script>
+  <script src="js/sessao.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"
           integrity="sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG"
           crossorigin="anonymous" referrerpolicy="no-referrer"></script>

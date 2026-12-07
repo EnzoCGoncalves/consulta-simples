@@ -224,8 +224,72 @@ a.botao { display: inline-flex; align-items: center; text-decoration: none; }
 .duvidas dt:first-child { margin-top: 0; }
 .duvidas dd { margin: 4px 0 0; color: var(--suave); }
 
+/* Login, sessão e administração */
+.carregando body { visibility: hidden; } /* a página só aparece depois de conferir o login */
+.barra-topo {
+  display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 4px 16px;
+  margin-bottom: 20px; border-bottom: 1px solid var(--borda);
+}
+.barra-topo .abas { margin-bottom: 0; border-bottom: 0; }
+.sessao { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 8px 0 10px; font-size: .92rem; color: var(--suave); }
+.sessao-empresa { color: var(--texto); font-weight: 700; }
+.sessao-empresa::before {
+  content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%;
+  background: var(--primaria); vertical-align: middle;
+}
+.suave { color: var(--suave); font-size: .9rem; }
+
+.entrada { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; }
+.entrada .cartao { width: min(420px, 100%); padding: 28px; }
+.entrada h1 { margin: 0 0 8px; font-size: 1.5rem; }
+.entrada #aviso { margin: 12px 0 16px; }
+.marca { margin: 0 0 6px; color: var(--primaria); font-size: .82rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.botao.largo { width: 100%; margin-top: 18px; }
+
+.campo { display: grid; gap: 4px; margin-top: 12px; font-size: .92rem; font-weight: 600; }
+.campo input {
+  width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--borda); border-radius: 8px;
+  background: var(--cartao); color: var(--texto); font: inherit; font-weight: 400;
+}
+.campo input:focus-visible { outline: 3px solid color-mix(in srgb, var(--primaria) 45%, transparent); outline-offset: 1px; border-color: var(--primaria); }
+.form-linha { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 12px; }
+.form-linha .campo { flex: 1 1 220px; }
+.form-linha .botao { margin-top: 12px; }
+.campo.busca { max-width: 420px; margin: 0 0 12px; }
+.ok-caixa { margin-top: 12px; padding: 10px 14px; border-radius: 8px; background: var(--sim-fundo); color: var(--sim); font-size: .94rem; }
+
+.lista-empresas { display: grid; gap: 10px; }
+.empresa { border: 1px solid var(--borda); border-radius: 8px; }
+.empresa[open] { border-color: color-mix(in srgb, var(--primaria) 50%, var(--borda)); }
+.empresa > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 12px 16px; cursor: pointer; }
+.empresa > summary:focus-visible { outline: 3px solid color-mix(in srgb, var(--primaria) 45%, transparent); outline-offset: -3px; }
+.empresa-nome { font-weight: 700; }
+.empresa-info { color: var(--suave); font-size: .9rem; }
+.empresa-corpo { padding: 0 16px 16px; }
+.empresa-corpo > [role="status"] { margin: 0 0 12px; }
+.empresa .sub { margin-top: 16px; }
+.empresa h3 { margin: 0; font-size: .98rem; }
+.empresa td { min-width: 0; vertical-align: middle; }
+.empresa td.email { overflow-wrap: anywhere; }
+.etiqueta { padding: 1px 8px; border-radius: 99px; background: var(--fundo); color: var(--suave); font-size: .78rem; font-weight: 700; }
+.etiqueta.ativa { background: var(--sim-fundo); color: var(--sim); }
+.etiqueta.suspensa { background: var(--erro-fundo); color: var(--erro); }
+.acoes-linha { display: flex; flex-wrap: wrap; gap: 6px; }
+.mais { margin-top: 16px; font-size: .94rem; }
+.mais summary { cursor: pointer; width: max-content; max-width: 100%; color: var(--suave); }
+
+.dialogo {
+  width: min(520px, calc(100% - 32px)); padding: 22px; border: 1px solid var(--borda); border-radius: var(--raio);
+  background: var(--cartao); color: var(--texto);
+}
+.dialogo::backdrop { background: rgb(0 0 0 / .45); }
+.dialogo h2 { margin: 0 0 8px; font-size: 1.15rem; }
+.dados-acesso { margin: 12px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9rem; line-height: 1.6; }
+
 @media (max-width: 600px) {
   header.topo { padding-top: 8px; }
+  .entrada { place-items: start center; }
+  .entrada .cartao { padding: 20px; }
   .passos > li { padding-left: 0; padding-top: 38px; }
   .cartao { padding: 16px; }
   .acoes .botao { flex: 1 1 100%; }

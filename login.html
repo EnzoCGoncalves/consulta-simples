@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <title>Entrar – Consulta Simples em Lote</title>
+  <link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+  <main class="entrada">
+    <section class="cartao" aria-labelledby="titulo">
+      <p class="marca">Consulta Simples em Lote · Foxcont</p>
+      <h1 id="titulo">Entrar</h1>
+
+      <div id="aviso" role="alert" hidden></div>
+
+      <form id="formEntrar" novalidate>
+        <label class="campo">E-mail
+          <input id="email" type="email" autocomplete="username" inputmode="email" required></label>
+        <label class="campo">Senha
+          <input id="senha" type="password" autocomplete="current-password" required></label>
+        <button id="botaoEntrar" class="botao principal largo" type="submit">Entrar</button>
+      </form>
+
+      <form id="formTrocar" novalidate hidden>
+        <p id="quem" class="dica" style="margin-top:0"></p>
+        <p class="dica">Este é o seu primeiro acesso (ou a sua senha foi redefinida). Crie uma senha nova, com pelo menos 8 caracteres. A senha temporária deixa de valer.</p>
+        <input id="usuarioTroca" type="text" autocomplete="username" hidden>
+        <label class="campo">Nova senha
+          <input id="nova" type="password" autocomplete="new-password" minlength="8" required></label>
+        <label class="campo">Repita a nova senha
+          <input id="confirma" type="password" autocomplete="new-password" minlength="8" required></label>
+        <button id="botaoTrocar" class="botao principal largo" type="submit">Salvar senha e entrar</button>
+        <p class="dica"><button id="trocarSair" class="link-botao" type="button">Entrar com outro usuário</button></p>
+      </form>
+
+      <p class="dica">Esqueceu a senha ou ainda não tem acesso? Fale com a Foxcont.</p>
+    </section>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"
+          integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV"
+          crossorigin="anonymous"></script>
+  <script src="js/config.js"></script>
+  <script src="js/sessao.js"></script>
+  <script src="js/login.js"></script>
+</body>
+</html>
