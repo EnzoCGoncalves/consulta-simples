@@ -246,6 +246,29 @@ a.botao { display: inline-flex; align-items: center; text-decoration: none; }
 .marca { margin: 0 0 6px; color: var(--primaria); font-size: .82rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
 .botao.largo { width: 100%; margin-top: 18px; }
 
+.forca { margin-top: 8px; }
+.forca-barra { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.forca-barra span { height: 6px; border-radius: 99px; background: var(--borda); transition: background-color .2s; }
+.forca[data-nivel="1"] .forca-barra span:nth-child(-n+1) { background: var(--erro); }
+.forca[data-nivel="2"] .forca-barra span:nth-child(-n+2) { background: var(--atencao); }
+.forca[data-nivel="3"] .forca-barra span:nth-child(-n+3) { background: color-mix(in srgb, var(--sim) 65%, var(--atencao)); }
+.forca[data-nivel="4"] .forca-barra span { background: var(--sim); }
+.forca-texto { margin: 6px 0 0; min-height: 1.4em; color: var(--suave); font-size: .86rem; }
+.forca[data-nivel="1"] .forca-texto { color: var(--erro); }
+.requisitos { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 3px; font-size: .88rem; color: var(--suave); }
+.requisitos li { display: flex; align-items: baseline; gap: 8px; }
+.requisitos li::before {
+  content: "✕"; flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--fundo); color: var(--suave); font-size: .62rem; font-weight: 700;
+}
+.requisitos li.ok { color: var(--sim); }
+.requisitos li.ok::before { content: "✓"; background: var(--sim); color: var(--primaria-texto); }
+.iguais { margin: 6px 0 0; min-height: 1.4em; font-size: .86rem; }
+.iguais.ok { color: var(--sim); }
+.iguais.diferente { color: var(--atencao); }
+.mostrar { display: inline-flex; align-items: center; gap: 8px; margin-top: 4px; font-size: .9rem; color: var(--suave); cursor: pointer; }
+.mostrar input { width: 16px; height: 16px; margin: 0; accent-color: var(--primaria); }
+
 .campo { display: grid; gap: 4px; margin-top: 12px; font-size: .92rem; font-weight: 600; }
 .campo input {
   width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--borda); border-radius: 8px;

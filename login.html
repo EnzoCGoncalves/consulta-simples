@@ -26,12 +26,25 @@
 
       <form id="formTrocar" novalidate hidden>
         <p id="quem" class="dica" style="margin-top:0"></p>
-        <p class="dica">Este é o seu primeiro acesso (ou a sua senha foi redefinida). Crie uma senha nova, com pelo menos 8 caracteres. A senha temporária deixa de valer.</p>
+        <p class="dica">Este é o seu primeiro acesso (ou a sua senha foi redefinida). Crie uma senha nova: a senha temporária deixa de valer.</p>
         <input id="usuarioTroca" type="text" autocomplete="username" hidden>
         <label class="campo">Nova senha
-          <input id="nova" type="password" autocomplete="new-password" minlength="8" required></label>
+          <input id="nova" type="password" autocomplete="new-password" minlength="8" required aria-describedby="forcaTexto requisitos"></label>
+        <div class="forca" data-nivel="0">
+          <div class="forca-barra" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+          <p id="forcaTexto" class="forca-texto" aria-live="polite"></p>
+        </div>
+        <ul id="requisitos" class="requisitos" aria-label="A senha precisa ter">
+          <li data-regra="tamanho"><span class="oculto">Falta: </span>Pelo menos 8 caracteres</li>
+          <li data-regra="minuscula"><span class="oculto">Falta: </span>Uma letra minúscula (a-z)</li>
+          <li data-regra="maiuscula"><span class="oculto">Falta: </span>Uma letra maiúscula (A-Z)</li>
+          <li data-regra="numero"><span class="oculto">Falta: </span>Um número (0-9)</li>
+          <li data-regra="simbolo"><span class="oculto">Falta: </span>Um símbolo, como ! @ # $ % &amp; * - _ ?</li>
+        </ul>
         <label class="campo">Repita a nova senha
-          <input id="confirma" type="password" autocomplete="new-password" minlength="8" required></label>
+          <input id="confirma" type="password" autocomplete="new-password" minlength="8" required aria-describedby="iguais"></label>
+        <p id="iguais" class="iguais" aria-live="polite"></p>
+        <label class="mostrar"><input id="mostrar" type="checkbox"> Mostrar as senhas</label>
         <button id="botaoTrocar" class="botao principal largo" type="submit">Salvar senha e entrar</button>
         <p class="dica"><button id="trocarSair" class="link-botao" type="button">Entrar com outro usuário</button></p>
       </form>
@@ -45,6 +58,7 @@
           crossorigin="anonymous"></script>
   <script src="js/config.js"></script>
   <script src="js/sessao.js"></script>
+  <script src="js/senha.js"></script>
   <script src="js/login.js"></script>
 </body>
 </html>

@@ -20,15 +20,21 @@ class ErroAdmin extends Error {
   }
 }
 
-/** Senha temporária no formato Abcd-efGh-2345 (~70 bits). A pessoa troca no primeiro acesso. */
+/**
+ * Senha temporária no formato Abcd-efGh-2345 (~69 bits). A pessoa troca no primeiro acesso.
+ * Sempre tem minúscula, maiúscula, número e símbolo (o hífen), como o Supabase exige.
+ */
 function gerarSenha() {
-  const grupos = [];
-  for (let g = 0; g < 3; g++) {
-    let s = '';
-    for (let i = 0; i < 4; i++) s += LETRAS_SENHA[randomInt(LETRAS_SENHA.length)];
-    grupos.push(s);
+  for (;;) {
+    const grupos = [];
+    for (let g = 0; g < 3; g++) {
+      let s = '';
+      for (let i = 0; i < 4; i++) s += LETRAS_SENHA[randomInt(LETRAS_SENHA.length)];
+      grupos.push(s);
+    }
+    const senha = grupos.join('-');
+    if (/[a-z]/.test(senha) && /[A-Z]/.test(senha) && /[0-9]/.test(senha)) return senha;
   }
-  return grupos.join('-');
 }
 
 // ------------------------------------------------------------ validação

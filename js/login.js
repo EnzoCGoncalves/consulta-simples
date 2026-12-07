@@ -16,9 +16,15 @@
     usuarioTroca: $('usuarioTroca'),
     nova: $('nova'),
     confirma: $('confirma'),
+    forca: document.querySelector('.forca'),
+    forcaTexto: $('forcaTexto'),
+    requisitos: document.querySelectorAll('#requisitos li'),
+    iguais: $('iguais'),
+    mostrar: $('mostrar'),
     botaoTrocar: $('botaoTrocar'),
     trocarSair: $('trocarSair'),
   };
+  let pessoais = []; // nome, e-mail e empresa: não devem estar na senha
 
   const params = new URLSearchParams(location.search);
   const volta = S.PAGINAS.includes(params.get('volta')) ? params.get('volta') : 'index.html';
@@ -61,10 +67,28 @@
     (el.email.value ? el.senha : el.email).focus();
   }
 
+  /** Marca os requisitos cumpridos, a força da senha e se as duas são iguais. */
+  function atualizarSenha() {
+    const r = window.Senha.avaliar(el.nova.value, pessoais);
+    for (const li of el.requisitos) {
+      const ok = r.regras[li.dataset.regra];
+      li.classList.toggle('ok', ok);
+      li.firstElementChild.textContent = ok ? 'Feito: ' : 'Falta: ';
+    }
+    el.forca.dataset.nivel = String(r.nivel);
+    el.forcaTexto.textContent = r.nivel ? `Senha ${r.rotulo.toLowerCase()}. ${r.dica}` : '';
+    const conf = el.confirma.value;
+    el.iguais.className = `iguais${conf ? (conf === el.nova.value ? ' ok' : ' diferente') : ''}`;
+    el.iguais.textContent = !conf ? '' : conf === el.nova.value ? 'As duas senhas são iguais.' : 'As duas senhas ainda não são iguais.';
+    return r;
+  }
+
   function mostrarTroca(perfil) {
     el.titulo.textContent = 'Crie a sua senha';
     el.quem.textContent = `${perfil.nome} · ${perfil.empresa.nome}`;
     el.usuarioTroca.value = perfil.email;
+    pessoais = [perfil.nome, perfil.email, perfil.empresa.nome];
+    atualizarSenha();
     el.formEntrar.hidden = true;
     el.formTrocar.hidden = false;
     el.nova.focus();
@@ -116,8 +140,15 @@
   el.formTrocar.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const nova = el.nova.value;
-    if (nova.length < 8) return avisar('erro', 'A senha precisa ter pelo menos 8 caracteres.');
-    if (nova !== el.confirma.value) return avisar('erro', 'As duas senhas não são iguais.');
+    const r = atualizarSenha();
+    if (r.faltam.length) {
+      el.nova.focus();
+      return avisar('erro', `A senha ainda não serve. Falta: ${window.Senha.juntar(r.faltam)}.`);
+    }
+    if (nova !== el.confirma.value) {
+      el.confirma.focus();
+      return avisar('erro', 'As duas senhas não são iguais.');
+    }
     avisar('', '');
     ocupado(el.formTrocar, true, 'Salvando…');
     const sb = S.obterCliente();
@@ -127,7 +158,11 @@
         if (error) {
           ocupado(el.formTrocar, false);
           if (error.code === 'same_password') return avisar('erro', 'A senha nova precisa ser diferente da senha temporária.');
-          if (error.code === 'weak_password') return avisar('erro', 'Senha fraca. Use uma senha maior, misturando letras, números e símbolos.');
+          if (error.code === 'weak_password') {
+            const motivos = (error.reasons || (error.weak_password && error.weak_password.reasons) || []).map(String);
+            if (motivos.includes('pwned')) return avisar('erro', 'Essa senha já apareceu em vazamentos de dados na internet. Escolha outra.');
+            return avisar('erro', 'O servidor recusou a senha por ser fraca. Use uma senha maior, com letras maiúsculas e minúsculas, números e símbolos.');
+          }
           if (error.status === 401 || error.code === 'session_not_found') {
             await S.sair();
             mostrarEntrada();
@@ -149,10 +184,25 @@
     }
   });
 
+  // Ao digitar, a lista e a barra se atualizam e o erro do último "Salvar" sai da frente.
+  const aoDigitar = () => {
+    atualizarSenha();
+    if (!el.aviso.hidden && el.aviso.className === 'erro-caixa') avisar('', '');
+  };
+  el.nova.addEventListener('input', aoDigitar);
+  el.confirma.addEventListener('input', aoDigitar);
+  el.mostrar.addEventListener('change', () => {
+    el.nova.type = el.confirma.type = el.mostrar.checked ? 'text' : 'password';
+  });
+
   el.trocarSair.addEventListener('click', async () => {
     await S.sair();
     senhaJaTrocada = false;
     el.nova.value = el.confirma.value = '';
+    el.mostrar.checked = false;
+    el.nova.type = el.confirma.type = 'password';
+    pessoais = [];
+    atualizarSenha();
     avisar('', '');
     mostrarEntrada();
   });
