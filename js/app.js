@@ -1,9 +1,15 @@
-/* Interface da consulta em lote. A lógica (CNPJ, APIs, Excel, cache) fica em nucleo.js. */
+/*
+ * Interface da consulta: em lote (index.html, uma planilha por vez) ou da lista de fornecedores da empresa
+ * (fornecedores.html, data-modo="fornecedores"). A lógica (CNPJ, APIs, Excel) fica em nucleo.js;
+ * os resultados salvos e a lista de fornecedores, no servidor, em base.js.
+ */
 (function () {
   'use strict';
 
   const N = window.Nucleo;
   const R = window.Relatorio;
+  const B = window.Base;
+  const LISTA = document.documentElement.dataset.modo === 'fornecedores';
   const $ = (id) => document.getElementById(id);
   const el = {
     zona: $('zona'),
@@ -16,9 +22,16 @@
     baixar: $('baixar'),
     pausa: $('pausa'),
     simultaneas: $('simultaneas'),
-    reaproveitar: $('reaproveitar'),
+    consultarDeNovo: $('consultarDeNovo'),
     limparCache: $('limparCache'),
     infoCache: $('infoCache'),
+    avisoBase: $('avisoBase'),
+    // só na lista de fornecedores
+    formNovo: $('formNovo'),
+    novoCnpj: $('novoCnpj'),
+    novoNome: $('novoNome'),
+    avisoNovo: $('avisoNovo'),
+    listaInfo: $('listaInfo'),
     progresso: $('progresso'),
     barra: $('barra'),
     barraTrilho: $('barraTrilho'),
@@ -42,17 +55,6 @@
     semiCorpo: $('semiCorpo'),
   };
 
-  function abrirArmazenamento() {
-    try {
-      const s = window.localStorage;
-      s.setItem('consultaSimples:teste', '1');
-      s.removeItem('consultaSimples:teste');
-      return s;
-    } catch (e) {
-      return null; // navegador bloqueou: o site funciona, só não reaproveita resultados
-    }
-  }
-
   const estado = {
     nomeArquivo: '',
     nomeAba: '',
@@ -71,8 +73,25 @@
     filtro: '', // grupo do relatório mostrado na tabela ('' = todos)
     controle: null,
     consultor: N.criarConsultor(), // um só por página: guarda o horário da próxima vez da CNPJá
-    cache: N.criarCache(abrirArmazenamento()),
+    base: null, // resultados salvos da empresa (base.js), quando o login terminar
+    empresa: null, // { id, nome, cnpj } da empresa logada
+    salvos: null, // quantos CNPJs a empresa tem salvos e valendo (null = não sei)
+    ocupado: false, // lista de fornecedores: gravando ou carregando
   };
+
+  /** Abre a base da empresa assim que o login é confirmado. null se foi para a tela de login. */
+  const basePronta = (async () => {
+    const r = await window.Sessao.pronto;
+    if (!r) return null;
+    estado.empresa = r.perfil.empresa;
+    estado.base = await B.abrir({
+      sb: window.Sessao.obterCliente(),
+      empresaId: r.perfil.empresa.id,
+      validarReceita: N.validarReceita,
+      aoFalhar: avisarFalhaBase,
+    });
+    return estado.base;
+  })();
 
   const MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -118,7 +137,9 @@
   }
   const pausaMs = () => Math.round(numero(el.pausa, 0.5, 0, 10) * 1000);
   const simultaneas = () => Math.round(numero(el.simultaneas, 3, 1, 5));
-  const diasReaproveitar = () => Math.round(numero(el.reaproveitar, 3, 0, 7));
+  /** Marcou "Consultar tudo de novo": não usa nada salvo antes de abrir esta página. */
+  const forcar = () => !!(el.consultarDeNovo && el.consultarDeNovo.checked);
+  const plural = (n, s, p) => (n === 1 ? s : p);
 
   function erroCancelado() {
     const e = new Error('Consulta cancelada');
@@ -126,22 +147,53 @@
     return e;
   }
 
+  // ------------------------------------------------------------ resultados salvos (servidor)
+
+  const falhasAvisadas = new Set();
+  function avisarFalhaBase(tipo, e) {
+    console.warn(`Resultados salvos (${tipo}):`, e);
+    if (falhasAvisadas.has(tipo) || !el.avisoBase) return;
+    falhasAvisadas.add(tipo);
+    const textos = {
+      ler: 'Não deu para ler os resultados salvos da empresa: tudo será consultado de novo. A consulta funciona normalmente.',
+      gravar: 'Não deu para salvar os resultados no servidor. Eles valem nesta página, mas não ficam salvos para a próxima vez.',
+    };
+    el.avisoBase.textContent = [el.avisoBase.textContent, textos[tipo]].filter(Boolean).join(' ');
+    el.avisoBase.hidden = false;
+  }
+
   function atualizarInfoCache() {
-    const n = estado.cache.contar();
-    el.infoCache.textContent = n ? `${n} CNPJ${n === 1 ? '' : 's'} guardado${n === 1 ? '' : 's'} neste navegador.` : 'Nenhum resultado guardado.';
-    el.limparCache.disabled = estado.rodando || n === 0;
+    const n = estado.salvos;
+    if (n == null) el.infoCache.textContent = '';
+    else if (!n) el.infoCache.textContent = 'Nenhum resultado salvo para a empresa.';
+    else {
+      el.infoCache.textContent = `${n} ${plural(n, 'CNPJ com resultado salvo', 'CNPJs com resultado salvo')} para a empresa, valendo até ${B.paraBR(
+        estado.base.venceHoje()
+      )}.`;
+    }
+    el.limparCache.disabled = estado.rodando || !estado.base || n === 0;
+  }
+
+  /** Pergunta ao servidor quantos resultados a empresa tem salvos (depois que as gravações terminam). */
+  async function contarSalvos() {
+    if (!estado.base) return;
+    await estado.base.descarregar();
+    estado.salvos = await estado.base.contar();
+    atualizarInfoCache();
   }
 
   // ------------------------------------------------------------ carregar planilha
 
   async function carregarArquivo(arquivo) {
-    if (!arquivo || estado.rodando) return;
+    if (!arquivo || estado.rodando || estado.ocupado) return;
     mostrarErro('');
     if (!bibliotecasCarregadas()) return;
     if (!/\.(xlsx|xlsm|xls)$/i.test(arquivo.name)) {
       mostrarErro('Envie um arquivo do Excel (.xlsx ou .xls).');
       return;
     }
+    estado.ocupado = true;
+    atualizarBotoes();
     try {
       const dados = new Uint8Array(await arquivo.arrayBuffer());
       const lido = N.lerPlanilha(window.XLSX, dados);
@@ -152,25 +204,22 @@
             : 'A planilha não tem nenhuma linha preenchida abaixo do cabeçalho.'
         );
       }
-      prepararLinhas(arquivo.name, lido);
+      if (!(await basePronta)) return;
+      if (LISTA) await importarPlanilha(arquivo.name, lido);
+      else await prepararLinhas(arquivo.name, lido);
     } catch (e) {
       mostrarErro(e && e.message ? e.message : 'Não consegui ler esta planilha.');
+    } finally {
+      estado.ocupado = false;
+      atualizarBotoes();
     }
   }
 
-  function prepararLinhas(nomeArquivo, lido) {
-    estado.nomeArquivo = nomeArquivo;
-    estado.nomeAba = lido.nomeAba;
-    estado.linhas = lido.linhas.map((l) => Object.assign({}, l, { tr: null, consultando: false }));
+  /** Monta os índices (CNPJs sem repetição, linhas de cada CNPJ, CNPJs de cada empresa) a partir de estado.linhas. */
+  function indexar() {
     estado.unicos = [];
     estado.porCnpj = new Map();
     estado.porRaiz = new Map();
-    estado.consultas = new Map();
-    estado.receita = new Map();
-    estado.executou = false;
-    estado.cancelado = false;
-    estado.filtro = '';
-
     for (const l of estado.linhas) {
       if (!l.valido) continue;
       if (!estado.porCnpj.has(l.cnpj)) {
@@ -185,13 +234,40 @@
       if (c.slice(8, 12) === '0001') estado.porRaiz.get(raiz).unshift(c);
       else estado.porRaiz.get(raiz).push(c);
     }
-    const dias = diasReaproveitar();
-    if (dias > 0) {
-      for (const raiz of estado.porRaiz.keys()) {
-        const r = estado.cache.lerReceita(raiz, dias);
-        if (r) estado.receita.set(raiz, r);
+  }
+
+  /**
+   * Traz do servidor o que a empresa já tem salvo e valendo destes CNPJs. A Consulta Optantes entra na hora;
+   * o Simples/SIMEI entra na hora só na lista de fornecedores (na consulta em lote, ao clicar em Iniciar).
+   */
+  async function trazerSalvos(cnpjs) {
+    if (forcar() || !cnpjs.length) return;
+    await estado.base.carregar(cnpjs);
+    const raizes = new Set(cnpjs.map(N.raizCnpj));
+    for (const raiz of raizes) {
+      const r = estado.base.lerReceita(raiz);
+      const atual = estado.receita.get(raiz);
+      if (r && (!atual || atual.em < r.em)) estado.receita.set(raiz, r);
+    }
+    if (LISTA) {
+      for (const c of cnpjs) {
+        const s = estado.base.lerConsulta(c);
+        if (s && !estado.consultas.has(c)) estado.consultas.set(c, s);
       }
     }
+  }
+
+  async function prepararLinhas(nomeArquivo, lido) {
+    estado.nomeArquivo = nomeArquivo;
+    estado.nomeAba = lido.nomeAba;
+    estado.linhas = lido.linhas.map((l) => Object.assign({}, l, { tr: null, consultando: false }));
+    estado.consultas = new Map();
+    estado.receita = new Map();
+    estado.executou = false;
+    estado.cancelado = false;
+    estado.filtro = '';
+    indexar();
+    await trazerSalvos(estado.unicos);
     if (estado.extensao) falarComExtensao({ tipo: 'tudo' });
 
     const invalidos = estado.linhas.filter((l) => !l.valido).length;
@@ -329,25 +405,24 @@
     if (trNaVez) el.semiRolagem.scrollTop = Math.max(0, trNaVez.offsetTop - el.semiRolagem.clientHeight / 2);
   }
 
-  /** Consultado na Receita nesta sessão ou dentro do prazo normal de reaproveitamento. */
-  const receitaRecente = (r, dias) => r.em >= estado.abertaEm || Date.now() - r.em < dias * 24 * 60 * 60 * 1000;
+  /** Consultado na Receita depois que esta página abriu. */
+  const daSessao = (r) => r.em >= estado.abertaEm;
   /** Resultado antigo da Receita que a consulta de agora não confirma (saiu do Simples, falhou ou não foi encontrada). */
   const semConfirmacao = (raiz) =>
     (estado.porRaiz.get(raiz) || []).some((c) => estado.consultas.has(c) && !N.optanteHoje(estado.consultas.get(c)));
 
   function receberDaExtensao(lista) {
-    const dias = diasReaproveitar();
     for (const bruto of Array.isArray(lista) ? lista : []) {
       const r = N.validarReceita(bruto);
       if (!r) continue;
       const raiz = N.raizCnpj(r.cnpj);
-      // Resultado antigo só vale no prazo de reaproveitamento, ou nos prazos maiores de receitaDuradoura.
-      if (!receitaRecente(r, dias) && (!dias || !N.receitaDuradoura(r) || semConfirmacao(raiz))) continue;
+      if (!estado.porRaiz.has(raiz) || !estado.base) continue; // a extensão manda tudo de novo quando a planilha muda
+      // Resultado de antes desta página: só se ainda não venceu e se a consulta de agora não o contradiz.
+      if (!daSessao(r) && (forcar() || !estado.base.receitaVale(r) || semConfirmacao(raiz))) continue;
       const atual = estado.receita.get(raiz);
       if (atual && atual.em >= r.em) continue;
-      estado.cache.gravarReceita(raiz, r);
-      if (!estado.porRaiz.has(raiz)) continue;
       estado.receita.set(raiz, r);
+      estado.base.gravarReceita(raiz, r);
       if (estado.linhas.length) atualizarLinhasDaEmpresa(raiz);
     }
     atualizarContagem();
@@ -364,6 +439,15 @@
     return N.montarResultado(c);
   }
 
+  /** Até quando o resultado do CNPJ fica salvo: o da Receita, se houver; senão o do Simples. '' = não fica salvo (falha). */
+  function venceEm(cnpj) {
+    if (!estado.base) return '';
+    const receita = estado.receita.get(N.raizCnpj(cnpj));
+    if (receita) return estado.base.venceReceita(receita);
+    const c = estado.consultas.get(cnpj);
+    return c && c.tipo === 'ok' && c.consultadoEm ? estado.base.venceSimples(c.consultadoEm) : '';
+  }
+
   /** As 7 colunas de saída de uma linha. */
   function valoresSaida(l) {
     const obs = [];
@@ -377,6 +461,8 @@
       if (r) {
         cols = [r.simples, r.simei, r.ibs, r.cbs];
         obs.push(r.observacao);
+        const vence = venceEm(l.cnpj);
+        if (vence) obs.push(`Vale até ${B.paraBR(vence)}`);
         if (l.talvezCpf && r.tipo === 'nao_encontrado') {
           obs.push('o número também é um CPF válido: se for pessoa física, pode ignorar esta linha');
         }
@@ -404,6 +490,17 @@
     tr.append(tdNum);
     for (let i = 0; i < 7; i++) tr.append(document.createElement('td'));
     tr.children[2].className = 'cnpj';
+    if (LISTA) {
+      const remover = document.createElement('button');
+      remover.type = 'button';
+      remover.className = 'botao pequeno perigo remover';
+      remover.textContent = 'Remover';
+      remover.setAttribute('aria-label', `Remover ${l.empresa || l.cnpj} da lista`);
+      remover.addEventListener('click', () => removerFornecedor(l, remover));
+      const td = document.createElement('td');
+      td.append(remover);
+      tr.append(td);
+    }
     l.tr = tr;
     atualizarLinhaTabela(l);
     return tr;
@@ -439,7 +536,7 @@
     const frag = document.createDocumentFragment();
     for (const l of estado.linhas) frag.append(criarLinhaTabela(l));
     el.corpo.replaceChildren(frag);
-    el.cartaoTabela.hidden = false;
+    el.cartaoTabela.hidden = !estado.linhas.length;
     atualizarContagem();
   }
 
@@ -541,15 +638,21 @@
   function atualizarBotoes() {
     const temArquivo = estado.linhas.length > 0;
     const faltam = pendentesSimples().length;
+    const parado = estado.rodando || estado.ocupado;
     el.iniciar.hidden = estado.rodando;
     el.cancelar.hidden = !estado.rodando;
-    el.iniciar.disabled = !temArquivo || faltam === 0;
-    if (!temArquivo || !estado.executou) el.iniciar.textContent = 'Iniciar consulta';
+    el.iniciar.disabled = !temArquivo || faltam === 0 || parado;
+    if (LISTA) {
+      if (!temArquivo) el.iniciar.textContent = 'Consultar';
+      else if (faltam) el.iniciar.textContent = `Consultar pendentes e vencidos (${faltam})`;
+      else el.iniciar.textContent = 'Tudo consultado';
+    } else if (!temArquivo || !estado.executou) el.iniciar.textContent = 'Iniciar consulta';
     else if (faltam) el.iniciar.textContent = `Consultar pendentes (${faltam})`;
     else el.iniciar.textContent = 'Consulta concluída';
     el.baixar.disabled = !temArquivo || estado.rodando || (!estado.executou && estado.unicos.length > 0);
-    for (const c of [el.simultaneas, el.reaproveitar, el.arquivo]) c.disabled = estado.rodando;
-    el.zona.classList.toggle('bloqueada', estado.rodando);
+    for (const c of [el.simultaneas, el.consultarDeNovo, el.arquivo]) c.disabled = parado;
+    el.zona.classList.toggle('bloqueada', parado);
+    if (el.formNovo) el.formNovo.querySelector('button').disabled = parado || !estado.base;
     atualizarInfoCache();
     atualizarReceita();
     atualizarRelatorio();
@@ -565,12 +668,12 @@
 
   // ------------------------------------------------------------ consulta
 
-  async function executarConsulta() {
-    if (estado.rodando) return;
-    const filaSimples = pendentesSimples();
+  /** Consulta o que falta. `somente`: só estes CNPJs (ex.: o fornecedor que acabou de entrar na lista). */
+  async function executarConsulta(somente) {
+    if (estado.rodando || !(await basePronta)) return;
+    const filaSimples = somente ? pendentesSimples().filter((c) => somente.includes(c)) : pendentesSimples();
     if (!filaSimples.length) return;
 
-    const dias = diasReaproveitar();
     const total = estado.unicos.length;
     const jaFeitos = total - filaSimples.length;
     let feitos = jaFeitos;
@@ -586,7 +689,6 @@
     estado.cancelado = false;
     estado.controle = new AbortController();
     const signal = estado.controle.signal;
-    estado.cache.podar(dias);
     for (const l of estado.linhas) if (l.tr) atualizarLinhaTabela(l);
     mostrarErro('');
     el.progresso.hidden = false;
@@ -635,7 +737,7 @@
     /** Devolve true se consultou de verdade (false se reaproveitou). */
     async function processarSimples(cnpj) {
       const linhas = estado.porCnpj.get(cnpj);
-      let consulta = dias > 0 ? estado.cache.lerConsulta(cnpj, dias) : null;
+      let consulta = forcar() ? null : estado.base.lerConsulta(cnpj);
       if (consulta) {
         reaproveitados++;
       } else {
@@ -652,14 +754,14 @@
           for (const l of linhas) l.consultando = false;
         }
         consulta.consultadoEm = N.hojeISO();
-        estado.cache.gravarConsulta(cnpj, consulta); // só guarda respostas corretas
+        estado.base.gravarConsulta(cnpj, consulta); // só guarda respostas corretas
         consultasReais++;
       }
       estado.consultas.set(cnpj, consulta);
       feitos++;
       const raiz = N.raizCnpj(cnpj);
       const antiga = estado.receita.get(raiz);
-      if (antiga && !receitaRecente(antiga, dias) && semConfirmacao(raiz)) {
+      if (antiga && !daSessao(antiga) && semConfirmacao(raiz)) {
         estado.receita.delete(raiz); // volta para a verificação na Receita
         atualizarLinhasDaEmpresa(raiz);
       }
@@ -707,8 +809,10 @@
       estado.rodando = false;
       estado.faseSimples = false;
       estado.controle = null;
+      if (LISTA) nomearFornecedores();
       for (const l of estado.linhas) if (l.tr) atualizarLinhaTabela(l);
       atualizarBotoes();
+      contarSalvos();
     }
   }
 
@@ -718,7 +822,7 @@
     if (!estado.linhas.length) return;
     try {
       const bytes = await R.gerar(window.JSZip, R.montarFornecedores(itensDoRelatorio()), {
-        arquivo: estado.nomeArquivo,
+        arquivo: LISTA ? `Fornecedores de ${estado.empresa.nome}` : estado.nomeArquivo,
         data: new Date().toLocaleDateString('pt-BR'),
         colunas: N.COLUNAS_SAIDA,
         linhas: estado.linhas.map((l) => valoresSaida(l)),
@@ -796,19 +900,257 @@
       mostrarErro(`Extensão: ${m.erro}`);
     }
   });
-  el.limparCache.addEventListener('click', () => {
-    estado.cache.limpar();
-    falarComExtensao({ tipo: 'limpar' });
-    atualizarInfoCache();
-    el.infoCache.textContent = 'Resultados guardados apagados.';
+  el.limparCache.addEventListener('click', async () => {
+    if (!estado.base) return;
+    const n = estado.salvos;
+    const quantos = n ? `os ${n === 1 ? 'resultados de 1 CNPJ' : `resultados de ${n} CNPJs`}` : 'os resultados';
+    if (!confirm(`Apagar ${quantos} salvos para a empresa? Vale para todos os usuários dela: na próxima consulta, tudo é consultado de novo (inclusive na Receita).`)) return;
+    el.limparCache.disabled = true;
+    try {
+      await estado.base.limpar();
+      falarComExtensao({ tipo: 'limpar' });
+      estado.salvos = 0;
+      atualizarInfoCache();
+      el.infoCache.textContent = 'Resultados salvos apagados.';
+    } catch (e) {
+      console.warn(e);
+      el.infoCache.textContent = 'Não deu para apagar os resultados salvos. Tente de novo.';
+      el.limparCache.disabled = false;
+    }
+  });
+  el.consultarDeNovo.addEventListener('change', () => {
+    if (!el.consultarDeNovo.checked || estado.rodando) return;
+    // Tira da tela o que veio salvo de antes; o que foi consultado nesta página continua valendo.
+    for (const [cnpj, c] of estado.consultas) if (c.doCache) estado.consultas.delete(cnpj);
+    for (const [raiz, r] of estado.receita) if (!daSessao(r)) estado.receita.delete(raiz);
+    for (const l of estado.linhas) if (l.tr) atualizarLinhaTabela(l);
+    atualizarContagem();
+    atualizarBotoes();
   });
   window.addEventListener('beforeunload', (e) => {
-    if (estado.rodando) {
+    if (estado.rodando || estado.ocupado || (estado.base && estado.base.pendente())) {
       e.preventDefault();
       e.returnValue = '';
     }
   });
 
+  // ------------------------------------------------------------ lista de fornecedores (fornecedores.html)
+
+  function caixa(alvo, tipo, texto) {
+    alvo.className = tipo === 'ok' ? 'ok-caixa' : 'erro-caixa';
+    alvo.textContent = texto || '';
+    alvo.hidden = !texto;
+  }
+
+  const novaLinha = (cnpj, nome) => ({ linhaExcel: 0, empresa: nome || '', cnpj, cnpjBruto: cnpj, valido: true, tr: null, consultando: false });
+
+  /** Numera a lista de novo, monta os índices e redesenha a tabela. */
+  function redesenharLista() {
+    estado.linhas.forEach((l, i) => {
+      l.linhaExcel = i + 1;
+    });
+    indexar();
+    renderizarTabela();
+    const n = estado.linhas.length;
+    el.listaInfo.textContent = n
+      ? `${n} ${plural(n, 'fornecedor', 'fornecedores')} na lista.`
+      : 'Nenhum fornecedor na lista ainda. Adicione o primeiro acima ou importe uma planilha.';
+    atualizarBotoes();
+  }
+
+  /** Mostra a linha do fornecedor na tabela (tira o filtro do relatório, se esconder). */
+  function destacar(cnpj) {
+    const l = (estado.porCnpj.get(cnpj) || [])[0];
+    if (!l || !l.tr) return;
+    if (l.tr.hidden) {
+      estado.filtro = '';
+      atualizarRelatorio();
+    }
+    l.tr.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    l.tr.classList.add('destaque');
+    setTimeout(() => l.tr && l.tr.classList.remove('destaque'), 2500);
+  }
+
+  async function carregarLista() {
+    estado.ocupado = true;
+    atualizarBotoes();
+    el.listaInfo.textContent = 'Carregando a lista de fornecedores…';
+    let lista = null;
+    try {
+      lista = await estado.base.listarFornecedores();
+    } catch (e) {
+      console.warn(e);
+      mostrarErro('Não deu para carregar a lista de fornecedores. Recarregue a página; se continuar, fale com a Foxcont.');
+    }
+    if (lista) {
+      estado.linhas = lista.map((f) => novaLinha(f.cnpj, f.nome));
+      estado.consultas = new Map();
+      estado.receita = new Map();
+      estado.executou = true; // o que está salvo já aparece; o resto fica pendente
+      indexar();
+      await trazerSalvos(estado.unicos);
+      if (estado.extensao) falarComExtensao({ tipo: 'tudo' });
+    }
+    estado.ocupado = false;
+    if (lista) redesenharLista();
+    else atualizarBotoes();
+  }
+
+  /** CNPJ digitado no formulário: exige os 14 caracteres (sem completar com zeros) e recusa CPF. */
+  function lerCnpjDigitado(valor) {
+    const texto = String(valor || '').trim();
+    if (!texto) return { erro: 'Digite o CNPJ do fornecedor.' };
+    if (N.classificarCpf(texto) === 'cpf' || (/^\d{11}$/.test(texto.replace(/\D/g, '')) && N.cpfValido(texto.replace(/\D/g, '')))) {
+      return { erro: 'Isto é um CPF. Só CNPJs entram na lista.' };
+    }
+    if (texto.toUpperCase().replace(/[^0-9A-Z]/g, '').length !== 14) return { erro: 'O CNPJ tem 14 caracteres. Confira o número.' };
+    const t = N.tratarCnpj(texto);
+    return t.valido ? { cnpj: t.cnpj } : { erro: `${t.erro || 'CNPJ inválido'}.`.replace(/\.\.$/, '.') };
+  }
+
+  /** Grava na lista do servidor e acrescenta na tela, sem repetir. Devolve os CNPJs que entraram. */
+  async function acrescentar(itens) {
+    const novos = [];
+    const vistos = new Set(estado.unicos);
+    for (const i of itens) {
+      if (vistos.has(i.cnpj)) continue;
+      vistos.add(i.cnpj);
+      novos.push({ cnpj: i.cnpj, nome: String(i.nome || '').trim().replace(/\s+/g, ' ').slice(0, 200) });
+    }
+    if (!novos.length) return [];
+    await estado.base.adicionarFornecedores(novos);
+    for (const f of novos) estado.linhas.push(novaLinha(f.cnpj, f.nome));
+    indexar();
+    await trazerSalvos(novos.map((f) => f.cnpj));
+    if (estado.extensao) falarComExtensao({ tipo: 'tudo' });
+    redesenharLista();
+    return novos.map((f) => f.cnpj);
+  }
+
+  async function adicionarFornecedor(ev) {
+    ev.preventDefault();
+    if (estado.rodando || estado.ocupado || !estado.base) return;
+    caixa(el.avisoNovo, '', '');
+    mostrarErro('');
+    const lido = lerCnpjDigitado(el.novoCnpj.value);
+    if (lido.erro) {
+      caixa(el.avisoNovo, 'erro', lido.erro);
+      el.novoCnpj.focus();
+      return;
+    }
+    const ja = (estado.porCnpj.get(lido.cnpj) || [])[0];
+    if (ja) {
+      caixa(el.avisoNovo, 'erro', `Este CNPJ já está na lista (nº ${ja.linhaExcel}${ja.empresa ? `, ${ja.empresa}` : ''}).`);
+      destacar(lido.cnpj);
+      return;
+    }
+    const nome = el.novoNome.value;
+    estado.ocupado = true;
+    atualizarBotoes();
+    let entrou = false;
+    try {
+      entrou = (await acrescentar([{ cnpj: lido.cnpj, nome }])).length > 0;
+    } catch (e) {
+      console.warn(e);
+      caixa(el.avisoNovo, 'erro', 'Não deu para salvar o fornecedor na lista. Tente de novo.');
+    } finally {
+      estado.ocupado = false;
+      atualizarBotoes();
+    }
+    if (!entrou) return;
+    el.formNovo.reset();
+    el.novoCnpj.focus();
+    const quem = nome.trim() || N.formatarCnpj(lido.cnpj);
+    destacar(lido.cnpj);
+    if (estado.consultas.has(lido.cnpj)) {
+      caixa(el.avisoNovo, 'ok', `${quem} entrou na lista. Já tinha resultado salvo e valendo: está na tabela.`);
+      return;
+    }
+    caixa(el.avisoNovo, 'ok', `${quem} entrou na lista. Consultando…`);
+    await executarConsulta([lido.cnpj]);
+    const r = resultadoDe(lido.cnpj);
+    const l = (estado.porCnpj.get(lido.cnpj) || [])[0];
+    const nomeFinal = (l && l.empresa) || quem;
+    if (!r) caixa(el.avisoNovo, 'ok', `${nomeFinal} entrou na lista. A consulta foi cancelada: clique em Consultar pendentes.`);
+    else if (r.tipo === 'ok') caixa(el.avisoNovo, 'ok', `${nomeFinal} entrou na lista e foi consultado: ${r.simples}.`);
+    else caixa(el.avisoNovo, 'erro', `${nomeFinal} entrou na lista, mas a consulta não deu certo: ${r.observacao || 'tente de novo em Consultar pendentes'}.`);
+    destacar(lido.cnpj);
+  }
+
+  /** Planilha na lista de fornecedores: os CNPJs novos entram na lista e são consultados em seguida. */
+  async function importarPlanilha(nomeArquivo, lido) {
+    caixa(el.avisoNovo, '', '');
+    const validos = lido.linhas.filter((l) => l.valido);
+    const invalidos = lido.linhas.length - validos.length;
+    const naPlanilha = new Set(validos.map((l) => l.cnpj)).size;
+    const novos = await acrescentar(validos.map((l) => ({ cnpj: l.cnpj, nome: l.empresa })));
+    const ja = naPlanilha - novos.length;
+    el.resumo.replaceChildren();
+    const titulo = document.createElement('strong');
+    titulo.textContent = nomeArquivo;
+    const lista = document.createElement('ul');
+    const itens = [
+      `${novos.length} ${plural(novos.length, 'fornecedor novo entrou', 'fornecedores novos entraram')} na lista`,
+      ja ? `${ja} ${plural(ja, 'já estava', 'já estavam')} na lista (${plural(ja, 'ficou como estava', 'ficaram como estavam')})` : '',
+      invalidos ? `${invalidos} ${plural(invalidos, 'linha com CNPJ inválido ficou', 'linhas com CNPJ inválido ficaram')} de fora` : '',
+      lido.ignorados.length ? `${lido.ignorados.length} CPF, CEI, CAEPF ou CNPJ zerado ${plural(lido.ignorados.length, 'ignorado', 'ignorados')}` : '',
+    ].filter(Boolean);
+    for (const t of itens) {
+      const li = document.createElement('li');
+      li.textContent = t;
+      lista.append(li);
+    }
+    el.resumo.append(titulo, lista);
+    el.resumo.hidden = false;
+    const consultar = novos.filter((c) => !estado.consultas.has(c));
+    if (consultar.length) setTimeout(() => executarConsulta(consultar).catch((e) => mostrarErro(`Erro inesperado: ${e && e.message ? e.message : e}`)));
+  }
+
+  async function removerFornecedor(l, botao) {
+    if (estado.rodando || estado.ocupado) {
+      mostrarErro('Espere a consulta terminar (ou cancele) para remover fornecedores.');
+      return;
+    }
+    if (!confirm(`Tirar ${l.empresa || N.formatarCnpj(l.cnpj)} da lista de fornecedores?`)) return;
+    botao.disabled = true;
+    estado.ocupado = true;
+    try {
+      await estado.base.removerFornecedor(l.cnpj);
+      estado.linhas = estado.linhas.filter((x) => x !== l);
+      estado.consultas.delete(l.cnpj);
+      mostrarErro('');
+      caixa(el.avisoNovo, 'ok', `${l.empresa || N.formatarCnpj(l.cnpj)} saiu da lista.`);
+    } catch (e) {
+      console.warn(e);
+      mostrarErro('Não deu para tirar o fornecedor da lista. Tente de novo.');
+      botao.disabled = false;
+    } finally {
+      estado.ocupado = false;
+    }
+    redesenharLista();
+  }
+
+  /** Quem entrou na lista sem nome fica com a razão social da consulta. */
+  function nomearFornecedores() {
+    for (const l of estado.linhas) {
+      const c = estado.consultas.get(l.cnpj);
+      const nome = c && c.tipo === 'ok' && c.dados && String(c.dados.razaoSocial || '').trim().slice(0, 200);
+      if (l.empresa || !nome) continue;
+      l.empresa = nome;
+      estado.base.nomearFornecedor(l.cnpj, nome).catch((e) => console.warn('Nome do fornecedor não salvo:', e));
+    }
+  }
+
+  if (LISTA) el.formNovo.addEventListener('submit', adicionarFornecedor);
+
+  // ------------------------------------------------------------ início
+
   bibliotecasCarregadas();
   atualizarBotoes();
+  basePronta.then(async (base) => {
+    if (!base) return;
+    atualizarBotoes();
+    contarSalvos();
+    if (LISTA) await carregarLista();
+  });
 })();

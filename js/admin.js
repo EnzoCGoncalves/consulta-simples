@@ -19,7 +19,13 @@
     senhaCopiada: $('senhaCopiada'),
     copiarSenha: $('copiarSenha'),
     fecharSenha: $('fecharSenha'),
+    formVencimentos: $('formVencimentos'),
+    vencSimples: $('vencSimples'),
+    vencReceita: $('vencReceita'),
+    vencProximo: $('vencProximo'),
+    avisoVencimentos: $('avisoVencimentos'),
   };
+  const B = window.Base;
 
   const estado = {
     eu: null, // perfil do administrador logado
@@ -296,9 +302,10 @@
       const excluir = h('button', { type: 'button', class: 'botao perigo' }, 'Excluir empresa');
       excluir.addEventListener('click', async () => {
         const n = e.perfis.length;
-        const pergunta = n
-          ? `Excluir a empresa ${e.nome}?\n\n${n === 1 ? 'O usuário dela também será apagado e perde' : `Os ${n} usuários dela também serão apagados e perdem`} o acesso. Não dá para desfazer.`
-          : `Excluir a empresa ${e.nome}? Não dá para desfazer.`;
+        const usuarios = n
+          ? `${n === 1 ? 'O usuário dela também será apagado e perde' : `Os ${n} usuários dela também serão apagados e perdem`} o acesso. `
+          : '';
+        const pergunta = `Excluir a empresa ${e.nome}?\n\n${usuarios}A lista de fornecedores e os resultados salvos dela também são apagados. Não dá para desfazer.`;
         if (!confirm(pergunta)) return;
         excluir.disabled = true;
         caixa(aviso, '', '');
@@ -342,10 +349,76 @@
 
   el.busca.addEventListener('input', desenhar);
 
+  // ------------------------------------------------------------ vencimento dos resultados salvos
+
+  /** Mostra quando vence o que for consultado hoje, com as datas digitadas (ou o erro delas). */
+  function previaVencimentos() {
+    const hoje = B.diaISO(Date.now());
+    const partes = [];
+    for (const [rotulo, campo] of [['Simples e SIMEI', el.vencSimples], ['IBS e CBS', el.vencReceita]]) {
+      try {
+        partes.push(`${rotulo} até ${B.paraBR(B.proximoVencimento(hoje, B.lerDatas(campo.value)))}`);
+      } catch (e) {
+        el.vencProximo.textContent = '';
+        return;
+      }
+    }
+    el.vencProximo.textContent = `O que for consultado hoje vale: ${partes.join('; ')}.`;
+  }
+
+  async function carregarVencimentos() {
+    const botao = el.formVencimentos.querySelector('button');
+    let datas = B.PADRAO;
+    try {
+      const { data, error } = await S.obterCliente().from('configuracao').select('vencimentos_simples, vencimentos_receita').eq('id', 1).maybeSingle();
+      if (error) throw error;
+      if (data) datas = { simples: data.vencimentos_simples, receita: data.vencimentos_receita };
+    } catch (e) {
+      caixa(el.avisoVencimentos, 'erro', 'Não deu para ler as datas salvas (rode supabase/4-fase2.sql no Supabase, se ainda não rodou). Mostrando as datas padrão.');
+    }
+    el.vencSimples.value = B.formatarDatas(datas.simples);
+    el.vencReceita.value = B.formatarDatas(datas.receita);
+    botao.disabled = false;
+    previaVencimentos();
+  }
+
+  el.formVencimentos.addEventListener('input', () => {
+    caixa(el.avisoVencimentos, '', '');
+    previaVencimentos();
+  });
+  el.formVencimentos.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const botao = el.formVencimentos.querySelector('button');
+    caixa(el.avisoVencimentos, '', '');
+    let simples;
+    let receita;
+    try {
+      simples = B.lerDatas(el.vencSimples.value);
+    } catch (e) {
+      return caixa(el.avisoVencimentos, 'erro', `Simples Nacional e SIMEI: ${e.message}`);
+    }
+    try {
+      receita = B.lerDatas(el.vencReceita.value);
+    } catch (e) {
+      return caixa(el.avisoVencimentos, 'erro', `IBS e CBS: ${e.message}`);
+    }
+    botao.disabled = true;
+    try {
+      const r = await chamar('salvarVencimentos', { simples, receita });
+      el.vencSimples.value = B.formatarDatas(r.simples);
+      el.vencReceita.value = B.formatarDatas(r.receita);
+      previaVencimentos();
+      caixa(el.avisoVencimentos, 'ok', 'Datas salvas. Valem para todas as empresas, inclusive para os resultados que já estão salvos.');
+    } catch (e) {
+      caixa(el.avisoVencimentos, 'erro', e.message);
+    }
+    botao.disabled = false;
+  });
+
   (async function iniciar() {
     const r = await S.pronto;
     if (!r) return; // foi para o login
     estado.eu = r.perfil;
-    await carregar();
+    await Promise.all([carregar(), carregarVencimentos()]);
   })();
 })();

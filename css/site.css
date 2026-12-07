@@ -145,6 +145,10 @@ main { display: grid; gap: 16px; padding-top: 16px; padding-bottom: 32px; }
 .opcoes label { display: inline-flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--texto); flex-wrap: wrap; }
 .opcoes input { width: 5.5em; padding: 6px 8px; font: inherit; border: 1px solid var(--borda); border-radius: 6px; background: var(--cartao); color: var(--texto); }
 .opcoes p { margin: 6px 0 0; }
+.opcoes .opcao-ibs { display: flex; margin: 12px 0 0; color: var(--texto); }
+.opcoes .opcao-ibs input { width: 18px; height: 18px; padding: 0; }
+.opcoes .zona { display: flex; margin-top: 10px; color: var(--texto); }
+.opcoes .oculto { width: 1px; padding: 0; border: 0; }
 
 .progresso { margin-top: 16px; }
 .trilho { height: 10px; border-radius: 99px; background: var(--borda); overflow: hidden; }
@@ -174,6 +178,8 @@ td.erro { color: var(--erro); }
 tr.invalido td { background: var(--erro-fundo); }
 tr.consultando td { background: var(--linha-ativa); }
 tr.pendente td:not(.num):not(.cnpj):not(:nth-child(2)) { color: var(--suave); }
+tr.destaque td { background: var(--linha-ativa); }
+td .remover { white-space: nowrap; }
 
 #relTotal { color: var(--suave); font-size: .9rem; }
 .rel-grupos { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 12px 0; }

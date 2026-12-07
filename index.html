@@ -15,6 +15,7 @@
       <div class="barra-topo">
         <nav class="abas" aria-label="Páginas do site">
           <a href="index.html" aria-current="page">Consulta em lote</a>
+          <a href="fornecedores.html">Fornecedores</a>
           <a href="downloads.html">Downloads</a>
         </nav>
         <div id="sessao" class="sessao" hidden></div>
@@ -52,13 +53,14 @@
         <label>Pausa entre consultas
           <input id="pausa" type="number" min="0" max="10" step="0.5" value="0.5" inputmode="decimal"> segundos</label>
         <p>Se uma API pedir para esperar (erro 429), o site passa sozinho a consultar uma por vez e aumenta a pausa.</p>
-        <label>Reaproveitar resultados consultados há até
-          <input id="reaproveitar" type="number" min="0" max="7" step="1" value="3" inputmode="numeric"> dias</label>
-        <p>Vale para Simples, SIMEI e IBS/CBS. CNPJs já consultados nesse prazo saem na hora, com a data da consulta original na Observação. Use 0 para consultar tudo de novo.
-          Falhas e “não encontrado” nunca são reaproveitados.</p>
-        <p>O que foi consultado na Receita depois do prazo de opção (dezembro a fevereiro, junho a agosto) vale por mais tempo, se a empresa continuar no Simples e não tiver outro evento futuro: “Optante a partir de…” até abrir o próximo prazo (março ou setembro) e “Não optante” por 30 dias, sem passar dessa data. Com 0 dias, isso também é desligado.</p>
-        <p><span id="infoCache"></span> <button id="limparCache" class="link-botao" type="button">Apagar resultados guardados</button></p>
+        <label class="opcao-ibs">
+          <input id="consultarDeNovo" type="checkbox">
+          <span>Consultar tudo de novo, sem usar os resultados salvos</span>
+        </label>
+        <p>Os resultados (Simples, SIMEI e IBS/CBS) ficam salvos para a sua empresa até a próxima data de vencimento definida pela Foxcont. Até lá, os CNPJs já consultados saem na hora, com a data da consulta original e a validade na Observação. Falhas e “não encontrado” nunca são salvos.</p>
+        <p><span id="infoCache"></span> <button id="limparCache" class="link-botao" type="button" disabled>Apagar resultados salvos</button></p>
       </details>
+      <div id="avisoBase" class="erro-caixa" role="status" hidden></div>
       <div id="progresso" class="progresso" hidden>
         <div id="barraTrilho" class="trilho" role="progressbar" aria-label="Progresso do Simples e SIMEI" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="barra"></div></div>
         <p id="textoProgresso" aria-live="polite"></p>
@@ -120,7 +122,7 @@
         <summary>Como instalar e conectar a extensão</summary>
         <p>Ainda não tem a extensão? <a href="downloads.html">Baixe na aba Downloads</a>, que tem o passo a passo com imagens (é só uma vez).</p>
         <p>Com ela instalada, clique no ícone dela nesta aba: ele mostra <b>OK</b> quando conecta. Se recarregar a página, clique de novo.</p>
-        <p>Os resultados ficam só neste navegador. O botão “Apagar resultados guardados” também apaga os da extensão, quando conectada.</p>
+        <p>Os resultados da Receita ficam salvos para a sua empresa, junto com os outros. O botão “Apagar resultados salvos” também apaga os guardados na extensão, quando conectada.</p>
       </details>
       <div id="semiRolagem" class="tabela-rolagem" tabindex="0" aria-label="Tabela da verificação semi-manual" style="margin-top:12px;position:relative">
         <table>
@@ -143,7 +145,7 @@
   </main>
 
   <footer class="conteudo">
-    <p>A planilha é lida e gerada no seu próprio navegador; só os números de CNPJ são enviados às APIs públicas (Minha Receita; reservas: BrasilAPI e CNPJá). Os resultados reaproveitáveis ficam guardados só neste navegador.</p>
+    <p>A planilha é lida e gerada no seu próprio navegador; só os números de CNPJ são enviados às APIs públicas (Minha Receita; reservas: BrasilAPI e CNPJá). Os resultados ficam salvos para a sua empresa até a próxima data de vencimento, e só os usuários dela os veem.</p>
     <p>Este site usa as cópias públicas dos dados abertos do CNPJ da Receita Federal, atualizadas periodicamente: não é uma consulta em tempo real. A consulta no portal da Receita é opcional: roda no seu navegador, pela extensão, e é você quem confirma cada consulta e resolve o captcha.</p>
   </footer>
 
@@ -160,6 +162,7 @@
           crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <script src="js/nucleo.js"></script>
   <script src="js/relatorio.js"></script>
+  <script src="js/base.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

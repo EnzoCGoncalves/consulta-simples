@@ -77,6 +77,19 @@ function cnpj(valor) {
   return s;
 }
 
+const DIAS_NO_MES = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]; // 29/02 não: não existe todo ano
+
+/** Datas de vencimento (mês-dia, ex.: '04-01'), como em js/base.js. Devolve sem repetição e em ordem. */
+function datasMesDia(valor, campo) {
+  const lista = Array.isArray(valor) ? valor : [];
+  const ok = (md) => {
+    const m = typeof md === 'string' && /^(\d{2})-(\d{2})$/.exec(md);
+    return !!m && Number(m[2]) >= 1 && Number(m[2]) <= (DIAS_NO_MES[Number(m[1]) - 1] || 0);
+  };
+  if (!lista.length || lista.length > 12 || !lista.every(ok)) throw new ErroAdmin(`${campo}: informe de 1 a 12 datas válidas (dia/mês).`);
+  return [...new Set(lista)].sort();
+}
+
 // ------------------------------------------------------------ erros do Supabase
 
 function erroBanco(e, duplicado) {
@@ -162,7 +175,7 @@ const ACOES = {
     return { empresa: data };
   },
 
-  /** Apaga a empresa e os usuários dela. Não dá para desfazer. */
+  /** Apaga a empresa, os usuários, os fornecedores e os resultados salvos dela (on delete cascade). Não dá para desfazer. */
   async excluirEmpresa(sb, dados, admin) {
     const id = uuid(dados.id, 'Empresa');
     if (id === admin.empresaId) throw new ErroAdmin('Não dá para excluir a empresa do administrador.');
@@ -208,6 +221,24 @@ const ACOES = {
     const { error: e } = await sb.from('perfis').update({ trocar_senha: true }).eq('id', id);
     if (e) throw erroBanco(e);
     return { email: perfil.email, senha };
+  },
+
+  /** Datas em que os resultados salvos de todas as empresas vencem. */
+  async salvarVencimentos(sb, dados) {
+    const linha = {
+      id: 1,
+      vencimentos_simples: datasMesDia(dados.simples, 'Simples Nacional e SIMEI'),
+      vencimentos_receita: datasMesDia(dados.receita, 'IBS e CBS'),
+      atualizado_em: new Date().toISOString(),
+    };
+    const { data, error } = await sb.from('configuracao').upsert(linha).select('vencimentos_simples, vencimentos_receita').single();
+    if (error) {
+      if (error.code === '42P01' || error.code === 'PGRST205') {
+        throw new ErroAdmin('A tabela de configuração ainda não existe. Rode supabase/4-fase2.sql no SQL Editor do Supabase.', 502);
+      }
+      throw erroBanco(error);
+    }
+    return { simples: data.vencimentos_simples, receita: data.vencimentos_receita };
   },
 
   async removerUsuario(sb, dados, admin) {
@@ -293,4 +324,4 @@ function criarTratador({ criarCliente, ambiente = process.env }) {
   };
 }
 
-module.exports = { criarTratador, gerarSenha, cnpj, ErroAdmin };
+module.exports = { criarTratador, gerarSenha, cnpj, datasMesDia, ErroAdmin };

@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="pt-BR" class="carregando" data-exigir="usuario" data-modo="fornecedores">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="consulta-simples" content="1">
+  <meta name="robots" content="noindex">
+  <title>Fornecedores – Consulta Simples em Lote</title>
+  <link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+  <header class="topo">
+    <div class="conteudo">
+      <div class="barra-topo">
+        <nav class="abas" aria-label="Páginas do site">
+          <a href="index.html">Consulta em lote</a>
+          <a href="fornecedores.html" aria-current="page">Fornecedores</a>
+          <a href="downloads.html">Downloads</a>
+        </nav>
+        <div id="sessao" class="sessao" hidden></div>
+      </div>
+      <h1>Fornecedores</h1>
+      <p>A lista de fornecedores da sua empresa fica salva. Cadastre um novo e ele é consultado na hora; quando os resultados vencem, é só consultar de novo.</p>
+    </div>
+  </header>
+
+  <main class="conteudo">
+    <section class="cartao" aria-labelledby="t1">
+      <h2 id="t1"><span class="passo" aria-hidden="true">1</span> Cadastre os fornecedores</h2>
+      <form id="formNovo" class="form-linha" novalidate>
+        <label class="campo">CNPJ
+          <input id="novoCnpj" type="text" maxlength="24" autocomplete="off" spellcheck="false" placeholder="00.000.000/0000-00" required></label>
+        <label class="campo">Nome (opcional)
+          <input id="novoNome" type="text" maxlength="200" autocomplete="off" placeholder="Em branco: usa a razão social"></label>
+        <button class="botao principal" type="submit" disabled>Adicionar e consultar</button>
+      </form>
+      <div id="avisoNovo" role="status" hidden></div>
+      <details class="opcoes">
+        <summary>Importar vários de uma planilha</summary>
+        <label id="zona" class="zona" for="arquivo">
+          <input id="arquivo" class="oculto" type="file" accept=".xlsx,.xlsm,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 17v-6"/><path d="m9.5 13.5 2.5-2.5 2.5 2.5"/>
+          </svg>
+          <span class="zona-titulo">Arraste a planilha (.xlsx ou .xls) para cá</span>
+          <span class="zona-sub">ou clique para escolher o arquivo</span>
+        </label>
+        <p>Os CNPJs da planilha entram na lista (quem já estiver nela fica como está) e são consultados em seguida. O site acha sozinho a coluna do CNPJ e a do nome, como na Consulta em lote. <a href="#" id="modelo">Baixar planilha modelo</a></p>
+      </details>
+      <div id="resumo" class="resumo" hidden></div>
+      <div id="erro" class="erro-caixa" role="alert" hidden></div>
+      <p id="listaInfo" class="dica" aria-live="polite">Carregando…</p>
+    </section>
+
+    <section class="cartao" aria-labelledby="t2">
+      <h2 id="t2"><span class="passo" aria-hidden="true">2</span> Consulte</h2>
+      <p class="dica" style="margin:0 0 14px">Os resultados ficam salvos até a próxima data de vencimento definida pela Foxcont. Fornecedores que nunca foram consultados, ou cujo resultado venceu, ficam pendentes.</p>
+      <div class="acoes">
+        <button id="iniciar" class="botao principal" type="button" disabled>Consultar</button>
+        <button id="cancelar" class="botao perigo" type="button" hidden>Cancelar consulta</button>
+      </div>
+      <details class="opcoes">
+        <summary>Opções</summary>
+        <label>Consultas ao mesmo tempo
+          <input id="simultaneas" type="number" min="1" max="5" step="1" value="3" inputmode="numeric"></label>
+        <label>Pausa entre consultas
+          <input id="pausa" type="number" min="0" max="10" step="0.5" value="0.5" inputmode="decimal"> segundos</label>
+        <p>Se uma API pedir para esperar (erro 429), o site passa sozinho a consultar uma por vez e aumenta a pausa.</p>
+        <label class="opcao-ibs">
+          <input id="consultarDeNovo" type="checkbox">
+          <span>Consultar tudo de novo, sem usar os resultados salvos</span>
+        </label>
+        <p><span id="infoCache"></span> <button id="limparCache" class="link-botao" type="button" disabled>Apagar resultados salvos</button></p>
+      </details>
+      <div id="avisoBase" class="erro-caixa" role="status" hidden></div>
+      <div id="progresso" class="progresso" hidden>
+        <div id="barraTrilho" class="trilho" role="progressbar" aria-label="Progresso do Simples e SIMEI" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="barra"></div></div>
+        <p id="textoProgresso" aria-live="polite"></p>
+        <p id="detalhe" class="detalhe"></p>
+      </div>
+    </section>
+
+    <section id="cartaoRelatorio" class="cartao" aria-labelledby="t6" hidden>
+      <div class="tabela-cab">
+        <h2 id="t6"><span class="passo" aria-hidden="true">3</span> Relatório</h2>
+        <span id="relTotal"></span>
+      </div>
+      <p class="dica" style="margin-top:0">Clique em um grupo para ver só ele na tabela abaixo. O Excel sai com resumo, tabela dinâmica, lista com botões de filtro e uma aba por grupo.</p>
+      <div id="relGrupos" class="rel-grupos" role="group" aria-label="Grupos de fornecedores"></div>
+      <p id="relAviso" class="texto-ibs" aria-live="polite" style="margin-bottom:14px"></p>
+      <div class="acoes"><button id="baixar" class="botao principal" type="button" disabled>Baixar relatório em Excel</button></div>
+    </section>
+
+    <section id="cartaoTabela" class="cartao" aria-labelledby="t3" hidden>
+      <div class="tabela-cab">
+        <h2 id="t3">Lista de fornecedores</h2>
+        <span id="contagem"></span>
+      </div>
+      <div class="tabela-rolagem" tabindex="0" aria-label="Lista de fornecedores (role para os lados no celular)">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Nº</th>
+              <th scope="col">Fornecedor</th>
+              <th scope="col">CNPJ</th>
+              <th scope="col">Situação no Simples Nacional</th>
+              <th scope="col">Situação no SIMEI</th>
+              <th scope="col">Situação no Regime Regular do IBS</th>
+              <th scope="col">Situação no Regime Regular da CBS</th>
+              <th scope="col">Observação</th>
+              <th scope="col">Ações</th>
+            </tr>
+          </thead>
+          <tbody id="corpo"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="cartaoSemi" class="cartao" aria-labelledby="t4" hidden>
+      <div class="tabela-cab">
+        <h2 id="t4">Não deu para consultar</h2>
+        <span id="semiContagem"></span>
+      </div>
+      <p class="dica">Fornecedores sem resposta de IBS/CBS ou com falha na consulta, uma linha por empresa. O botão abre a Consulta Optantes da Receita com o CNPJ já colado. <b>Você clica em Consultar (ou aperta Enter)</b> e resolve o captcha, se aparecer. O resultado é lido, esta tabela e a de cima são atualizadas, e o próximo CNPJ entra sozinho.</p>
+      <label class="opcao-ibs" style="margin-top:10px">
+        <input id="receitaTodos" type="checkbox">
+        <span>Incluir MEIs e não optantes (útil para achar quem entra no Simples em 2027)</span>
+      </label>
+      <div class="acoes"><button id="receitaAbrir" class="botao principal" type="button" disabled>Iniciar Verificação Semi-Manual</button></div>
+      <div class="progresso">
+        <div id="semiTrilho" class="trilho" role="progressbar" aria-label="Progresso da verificação semi-manual" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="semiBarra"></div></div>
+        <p id="receitaStatus" class="texto-ibs" aria-live="polite"></p>
+      </div>
+      <details class="opcoes">
+        <summary>Como instalar e conectar a extensão</summary>
+        <p>Ainda não tem a extensão? <a href="downloads.html">Baixe na aba Downloads</a>, que tem o passo a passo com imagens (é só uma vez).</p>
+        <p>Com ela instalada, clique no ícone dela nesta aba: ele mostra <b>OK</b> quando conecta. Se recarregar a página, clique de novo.</p>
+      </details>
+      <div id="semiRolagem" class="tabela-rolagem" tabindex="0" aria-label="Tabela da verificação semi-manual" style="margin-top:12px;position:relative">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Nº</th>
+              <th scope="col">Fornecedor</th>
+              <th scope="col">CNPJ consultado</th>
+              <th scope="col">Situação no Simples Nacional</th>
+              <th scope="col">Situação no SIMEI</th>
+              <th scope="col">Situação no Regime Regular do IBS</th>
+              <th scope="col">Situação no Regime Regular da CBS</th>
+              <th scope="col">Verificação</th>
+            </tr>
+          </thead>
+          <tbody id="semiCorpo"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="conteudo">
+    <p>Só os números de CNPJ são enviados às APIs públicas (Minha Receita; reservas: BrasilAPI e CNPJá). A lista e os resultados ficam salvos para a sua empresa, e só os usuários dela os veem.</p>
+    <p>Este site usa as cópias públicas dos dados abertos do CNPJ da Receita Federal, atualizadas periodicamente: não é uma consulta em tempo real. A consulta no portal da Receita é opcional: roda no seu navegador, pela extensão, e é você quem confirma cada consulta e resolve o captcha.</p>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"
+          integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV"
+          crossorigin="anonymous"></script>
+  <script src="js/config.js"></script>
+  <script src="js/sessao.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"
+          integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT"
+          crossorigin="anonymous"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"
+          integrity="sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG"
+          crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script src="js/nucleo.js"></script>
+  <script src="js/relatorio.js"></script>
+  <script src="js/base.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

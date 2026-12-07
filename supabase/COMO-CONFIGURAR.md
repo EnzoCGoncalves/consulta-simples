@@ -10,6 +10,7 @@ Esta pasta não vai para o site (está no `.vercelignore`).
 4. **SQL Editor > New query**: cole o conteúdo de `1-tabelas.sql` e clique em **Run**.
 5. **Authentication > Users > Add user > Create new user**: o seu e-mail e uma senha forte, com **Auto Confirm User** marcado.
 6. **SQL Editor**: cole `2-administrador.sql`, troque `COLOQUE-O-SEU-EMAIL-AQUI` pelo e-mail do passo 5 e clique em **Run**.
+7. **SQL Editor**: rode `3-permissoes.sql` e depois `4-fase2.sql` (lista de fornecedores, resultados salvos e datas de vencimento). Cada um, uma vez só.
 
 ## 2. Chaves
 
@@ -36,3 +37,4 @@ Abra o site: deve aparecer a tela de login. Entre com o usuário do passo 5 e ab
   (o usuário precisa ser da empresa Foxcont).
 - **Esqueceu a senha do administrador**: Authentication > Users > (usuário) > Send password recovery, ou crie outro usuário e repita o passo 6 com ele.
 - **A chave secreta vazou**: gere outra em Project Settings > API Keys, troque na Vercel e apague a antiga.
+- **Mudar as datas de vencimento dos resultados salvos**: na aba Administração, no quadro "Vencimento dos resultados salvos".
