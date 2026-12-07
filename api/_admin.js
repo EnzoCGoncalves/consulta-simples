@@ -77,6 +77,17 @@ function cnpj(valor) {
   return s;
 }
 
+/** Último dia de acesso (AAAA-MM-DD). Vazio = sem data para acabar. */
+function dataAcesso(valor) {
+  if (valor == null || valor === '') return null;
+  const m = typeof valor === 'string' && /^(\d{4})-(\d{2})-(\d{2})$/.exec(valor);
+  const d = m && new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  if (!m || d.getUTCMonth() !== Number(m[2]) - 1 || d.getUTCDate() !== Number(m[3]) || Number(m[1]) < 2020 || Number(m[1]) > 2100) {
+    throw new ErroAdmin('Data de acesso inválida.');
+  }
+  return valor;
+}
+
 const DIAS_NO_MES = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]; // 29/02 não: não existe todo ano
 
 /** Datas de vencimento (mês-dia, ex.: '04-01'), como em js/base.js. Devolve sem repetição e em ordem. */
@@ -166,12 +177,19 @@ const ACOES = {
       if (!dados.ativa && id === admin.empresaId) throw new ErroAdmin('Não dá para suspender a empresa do administrador.');
       mudar.ativa = dados.ativa;
     }
+    if ('ativaAte' in dados) {
+      mudar.ativa_ate = dataAcesso(dados.ativaAte);
+      if (mudar.ativa_ate && id === admin.empresaId) throw new ErroAdmin('A empresa do administrador não tem data para acabar o acesso.');
+    }
     if (!Object.keys(mudar).length) throw new ErroAdmin('Nada para alterar.');
     await buscarEmpresa(sb, id);
     // Primeiro o login, depois a marcação: se falhar no meio, é só repetir.
     if ('ativa' in mudar) await bloquearUsuarios(sb, id, !mudar.ativa);
     const { data, error } = await sb.from('empresas').update(mudar).eq('id', id).select(CAMPOS_EMPRESA).single();
-    if (error) throw erroBanco(error, 'Já existe uma empresa com este CNPJ.');
+    if (error) {
+      if (error.code === '42703') throw new ErroAdmin('Falta a coluna do acesso até. Rode supabase/5-fase3.sql no SQL Editor do Supabase.', 502);
+      throw erroBanco(error, 'Já existe uma empresa com este CNPJ.');
+    }
     return { empresa: data };
   },
 
@@ -324,4 +342,4 @@ function criarTratador({ criarCliente, ambiente = process.env }) {
   };
 }
 
-module.exports = { criarTratador, gerarSenha, cnpj, datasMesDia, ErroAdmin };
+module.exports = { criarTratador, gerarSenha, cnpj, datasMesDia, dataAcesso, ErroAdmin };

@@ -76,6 +76,8 @@
     base: null, // resultados salvos da empresa (base.js), quando o login terminar
     empresa: null, // { id, nome, cnpj } da empresa logada
     salvos: null, // quantos CNPJs a empresa tem salvos e valendo (null = não sei)
+    perfil: null, // usuário logado (para o registro de uso)
+    receitaContada: new Set(), // resultados da Receita já registrados no uso (cnpj:instante)
     ocupado: false, // lista de fornecedores: gravando ou carregando
   };
 
@@ -83,6 +85,7 @@
   const basePronta = (async () => {
     const r = await window.Sessao.pronto;
     if (!r) return null;
+    estado.perfil = r.perfil;
     estado.empresa = r.perfil.empresa;
     estado.base = await B.abrir({
       sb: window.Sessao.obterCliente(),
@@ -412,6 +415,7 @@
     (estado.porRaiz.get(raiz) || []).some((c) => estado.consultas.has(c) && !N.optanteHoje(estado.consultas.get(c)));
 
   function receberDaExtensao(lista) {
+    let novas = 0; // verificadas na Receita agora (para o registro de uso)
     for (const bruto of Array.isArray(lista) ? lista : []) {
       const r = N.validarReceita(bruto);
       if (!r) continue;
@@ -423,8 +427,14 @@
       if (atual && atual.em >= r.em) continue;
       estado.receita.set(raiz, r);
       estado.base.gravarReceita(raiz, r);
+      const chave = `${r.cnpj}:${r.em}`;
+      if (daSessao(r) && !estado.receitaContada.has(chave)) {
+        estado.receitaContada.add(chave);
+        novas++;
+      }
       if (estado.linhas.length) atualizarLinhasDaEmpresa(raiz);
     }
+    if (novas && estado.perfil) window.Sessao.registrarUso(estado.perfil, 'receita', { pagina: LISTA ? 'fornecedores' : 'lote', consultados: novas });
     atualizarContagem();
     atualizarBotoes();
   }
@@ -679,6 +689,7 @@
     let feitos = jaFeitos;
     let consultasReais = 0;
     let reaproveitados = 0;
+    let semResultado = 0; // falha ou "não encontrado"
     let limite = Math.min(simultaneas(), Math.max(filaSimples.length, 1));
     let proximo = 0;
     const inicio = Date.now();
@@ -756,6 +767,7 @@
         consulta.consultadoEm = N.hojeISO();
         estado.base.gravarConsulta(cnpj, consulta); // só guarda respostas corretas
         consultasReais++;
+        if (consulta.tipo !== 'ok') semResultado++;
       }
       estado.consultas.set(cnpj, consulta);
       feitos++;
@@ -809,6 +821,14 @@
       estado.rodando = false;
       estado.faseSimples = false;
       estado.controle = null;
+      if (consultasReais + reaproveitados > 0 && estado.perfil) {
+        window.Sessao.registrarUso(estado.perfil, 'consulta', {
+          pagina: LISTA ? 'fornecedores' : 'lote',
+          consultados: consultasReais,
+          reaproveitados,
+          falhas: semResultado,
+        });
+      }
       if (LISTA) nomearFornecedores();
       for (const l of estado.linhas) if (l.tr) atualizarLinhaTabela(l);
       atualizarBotoes();

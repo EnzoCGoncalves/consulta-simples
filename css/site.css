@@ -303,6 +303,12 @@ a.botao { display: inline-flex; align-items: center; text-decoration: none; }
 .etiqueta { padding: 1px 8px; border-radius: 99px; background: var(--fundo); color: var(--suave); font-size: .78rem; font-weight: 700; }
 .etiqueta.ativa { background: var(--sim-fundo); color: var(--sim); }
 .etiqueta.suspensa { background: var(--erro-fundo); color: var(--erro); }
+.etiqueta.vence { background: var(--atencao-fundo); color: var(--atencao); }
+.form-linha .campo-data { flex: 0 1 190px; }
+.registros { margin-top: 6px; font-size: .94rem; }
+.registros summary { cursor: pointer; width: max-content; max-width: 100%; color: var(--suave); }
+.registros .tabela-rolagem { margin-top: 8px; }
+.aviso-acesso { margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; background: var(--atencao-fundo); color: var(--atencao); font-size: .94rem; font-weight: 600; }
 .acoes-linha { display: flex; flex-wrap: wrap; gap: 6px; }
 .mais { margin-top: 16px; font-size: .94rem; }
 .mais summary { cursor: pointer; width: max-content; max-width: 100%; color: var(--suave); }

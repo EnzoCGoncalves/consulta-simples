@@ -38,7 +38,20 @@
     return cliente;
   }
 
-  /** { perfil, sessao } com a empresa junto, ou { motivo } quando não dá para entrar. */
+  const doisDigitos = (n) => String(n).padStart(2, '0');
+  /** Hoje (AAAA-MM-DD), pelo relógio do computador. */
+  function hoje() {
+    const d = new Date();
+    return `${d.getFullYear()}-${doisDigitos(d.getMonth() + 1)}-${doisDigitos(d.getDate())}`;
+  }
+  const paraBR = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+  /** Dias até o último dia de acesso (0 = hoje é o último; negativo = já acabou). */
+  const diasAte = (iso) => Math.round((Date.parse(`${iso}T12:00:00`) - Date.parse(`${hoje()}T12:00:00`)) / 86400000);
+
+  const CAMPOS_PERFIL = 'id, nome, email, papel, trocar_senha, empresa:empresas(id, nome, cnpj, ativa, ativa_ate)';
+  const CAMPOS_PERFIL_ANTIGOS = 'id, nome, email, papel, trocar_senha, empresa:empresas(id, nome, cnpj, ativa)'; // antes de 5-fase3.sql
+
+  /** { perfil, sessao } com a empresa junto, ou { motivo } quando não dá para entrar ({ motivo: 'vencida', ate } se o acesso acabou). */
   async function carregarPerfil() {
     const problema = problemaConfig();
     if (problema) return { motivo: problema };
@@ -46,15 +59,41 @@
     const { data } = await sb.auth.getSession();
     const sessao = data && data.session;
     if (!sessao) return { motivo: 'sem-sessao' };
-    const { data: perfil, error, status } = await sb
-      .from('perfis')
-      .select('id, nome, email, papel, trocar_senha, empresa:empresas(id, nome, cnpj, ativa)')
-      .eq('id', sessao.user.id)
-      .maybeSingle();
+    const buscar = (campos) => sb.from('perfis').select(campos).eq('id', sessao.user.id).maybeSingle();
+    let r = await buscar(CAMPOS_PERFIL);
+    if (r.error && r.error.code === '42703') r = await buscar(CAMPOS_PERFIL_ANTIGOS); // coluna ativa_ate ainda não existe
+    const { data: perfil, error, status } = r;
     if (error) return { motivo: status === 401 ? 'sem-sessao' : 'erro' };
     if (!perfil || !perfil.empresa) return { motivo: 'sem-acesso' };
     if (!perfil.empresa.ativa) return { motivo: 'suspensa' };
+    const ate = perfil.empresa.ativa_ate;
+    if (ate && perfil.papel !== 'admin' && diasAte(ate) < 0) return { motivo: 'vencida', ate };
     return { perfil, sessao };
+  }
+
+  /**
+   * Registra o uso (entrada, consulta, verificação na Receita) para o painel do administrador.
+   * Nunca atrapalha quem está usando: se falhar, só fica de fora do registro.
+   */
+  async function registrarUso(perfil, tipo, dados) {
+    try {
+      const d = dados || {};
+      const n = (v) => Math.max(0, Math.min(100000, Math.round(Number(v) || 0)));
+      const { error } = await obterCliente()
+        .from('uso')
+        .insert({
+          empresa_id: perfil.empresa.id,
+          usuario_id: perfil.id,
+          tipo,
+          pagina: d.pagina || '',
+          consultados: n(d.consultados),
+          reaproveitados: n(d.reaproveitados),
+          falhas: n(d.falhas),
+        });
+      if (error) throw error;
+    } catch (e) {
+      console.warn('Uso não registrado:', e);
+    }
   }
 
   async function sair() {
@@ -106,6 +145,19 @@
       a.textContent = 'Administração';
       nav.appendChild(a);
     }
+    // Faltando 7 dias ou menos para acabar o acesso: aviso no topo.
+    const ate = perfil.empresa.ativa_ate;
+    const faltam = ate ? diasAte(ate) : -1;
+    const topo = document.querySelector('header.topo .conteudo');
+    if (ate && faltam >= 0 && faltam <= 7 && topo && !document.getElementById('avisoAcesso')) {
+      const aviso = document.createElement('p');
+      aviso.id = 'avisoAcesso';
+      aviso.className = 'aviso-acesso';
+      aviso.setAttribute('role', 'status');
+      const quando = faltam === 0 ? 'termina hoje' : `vai até ${paraBR(ate)} (${faltam === 1 ? 'falta 1 dia' : `faltam ${faltam} dias`})`;
+      aviso.textContent = `O acesso da sua empresa ${quando}. Fale com a Foxcont para renovar.`;
+      topo.insertBefore(aviso, topo.children[1] || null);
+    }
   }
 
   /** Confere o login antes de mostrar a página. Devolve { perfil, sessao }, ou nada se mandou para o login. */
@@ -117,7 +169,7 @@
       r = { motivo: 'erro' };
     }
     if (!r.perfil) {
-      if (r.motivo === 'sem-acesso' || r.motivo === 'suspensa') await sair();
+      if (r.motivo === 'sem-acesso' || r.motivo === 'suspensa' || r.motivo === 'vencida') await sair();
       return irParaLogin(r.motivo);
     }
     if (r.perfil.trocar_senha) return irParaLogin('trocar');
@@ -132,6 +184,6 @@
   }
 
   const nivel = document.documentElement.dataset.exigir;
-  window.Sessao = { PAGINAS, problemaConfig, obterCliente, carregarPerfil, sair, pronto: null };
+  window.Sessao = { PAGINAS, problemaConfig, obterCliente, carregarPerfil, registrarUso, sair, paraBR, pronto: null };
   window.Sessao.pronto = nivel ? exigir(nivel === 'admin') : Promise.resolve(null);
 })();

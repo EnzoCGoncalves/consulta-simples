@@ -32,7 +32,19 @@
     empresas: [],
     abertas: new Set(), // empresas expandidas na lista
     avisos: new Map(), // empresa → mensagem de sucesso da última ação
+    uso: new Map(), // empresa → resumo do uso (últimos 30 dias)
+    temAcessoAte: true, // false enquanto 5-fase3.sql não rodou
   };
+  const DIAS_USO = 30;
+  const DIAS_ALERTA = 15; // etiqueta "Vence em" quando faltar isso ou menos
+
+  const hoje = () => B.diaISO(Date.now());
+  const diasAte = (iso) => Math.round((Date.parse(`${iso}T12:00:00`) - Date.parse(`${hoje()}T12:00:00`)) / 86400000);
+  const dataHora = (iso) => {
+    const d = new Date(iso);
+    return `${B.paraBR(B.diaISO(d.getTime()))} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  };
+  const milhar = (n) => Number(n || 0).toLocaleString('pt-BR');
 
   // ------------------------------------------------------------ utilidades
 
@@ -139,12 +151,24 @@
 
   /** Recarrega a lista. `mensagem`: aviso de sucesso em cima da lista (ex.: empresa excluída). */
   async function carregar(mensagem) {
+    const sb = S.obterCliente();
+    const perfis = 'perfis(id, nome, email, papel, trocar_senha, criado_em)';
+    const buscar = (campos) => sb.from('empresas').select(`${campos}, ${perfis}`).order('nome');
     let r;
     try {
-      r = await S.obterCliente()
-        .from('empresas')
-        .select('id, nome, cnpj, ativa, criada_em, perfis(id, nome, email, papel, trocar_senha, criado_em)')
-        .order('nome');
+      const [empresas, uso] = await Promise.all([
+        buscar('id, nome, cnpj, ativa, ativa_ate, criada_em'),
+        sb.rpc('resumo_uso', { dias: DIAS_USO }).then(
+          (x) => x,
+          () => ({ data: null })
+        ),
+      ]);
+      r = empresas;
+      if (r.error && r.error.code === '42703') {
+        estado.temAcessoAte = false; // 5-fase3.sql ainda não rodou
+        r = await buscar('id, nome, cnpj, ativa, criada_em');
+      }
+      estado.uso = new Map(((uso && uso.data) || []).map((u) => [u.empresa_id, u]));
     } catch (e) {
       r = { error: e };
     }
@@ -153,6 +177,16 @@
     estado.empresas = r.data.map((e) => Object.assign({}, e, { perfis: e.perfis || [] }));
     desenhar();
   }
+
+  /** Etiqueta do acesso até: nada (sem data), "Até ...", "Vence em ..." ou "Acesso vencido". */
+  function etiquetaAcesso(e) {
+    if (!e.ativa_ate) return null;
+    const faltam = diasAte(e.ativa_ate);
+    if (faltam < 0) return h('span', { class: 'etiqueta suspensa' }, `Acesso vencido em ${B.paraBR(e.ativa_ate)}`);
+    if (faltam <= DIAS_ALERTA) return h('span', { class: 'etiqueta vence' }, faltam === 0 ? 'Acesso termina hoje' : `Vence em ${B.paraBR(e.ativa_ate)}`);
+    return h('span', { class: 'etiqueta' }, `Até ${B.paraBR(e.ativa_ate)}`);
+  }
+  const vencendo = (e) => e.ativa && e.ativa_ate && diasAte(e.ativa_ate) <= DIAS_ALERTA;
 
   function filtradas() {
     const q = normalizar(el.busca.value.trim());
@@ -164,7 +198,10 @@
 
   function desenhar() {
     const usuarios = estado.empresas.reduce((n, e) => n + e.perfis.length, 0);
-    el.contagem.textContent = `${plural(estado.empresas.length, 'empresa', 'empresas')} · ${plural(usuarios, 'usuário', 'usuários')}`;
+    const alerta = estado.empresas.filter(vencendo).length;
+    el.contagem.textContent =
+      `${plural(estado.empresas.length, 'empresa', 'empresas')} · ${plural(usuarios, 'usuário', 'usuários')}` +
+      (alerta ? ` · ${alerta} com acesso vencendo ou vencido` : '');
     const lista = filtradas();
     if (!estado.empresas.length) el.lista.replaceChildren(h('p', { class: 'dica' }, 'Nenhuma empresa cadastrada ainda.'));
     else if (!lista.length) el.lista.replaceChildren(h('p', { class: 'dica' }, 'Nenhuma empresa encontrada.'));
@@ -175,7 +212,12 @@
     const minha = e.id === estado.eu.empresa.id;
     const aviso = h('div', { role: 'status' });
     caixa(aviso, 'ok', estado.avisos.get(e.id));
-    const info = [e.cnpj ? `CNPJ ${formatarCnpj(e.cnpj)}` : 'Sem CNPJ', plural(e.perfis.length, 'usuário', 'usuários')].join(' · ');
+    const uso = estado.uso.get(e.id);
+    const info = [
+      e.cnpj ? `CNPJ ${formatarCnpj(e.cnpj)}` : 'Sem CNPJ',
+      plural(e.perfis.length, 'usuário', 'usuários'),
+      uso && uso.ultimo_uso ? `último uso ${B.paraBR(B.diaISO(Date.parse(uso.ultimo_uso)))}` : 'sem uso registrado',
+    ].join(' · ');
     const bloco = h(
       'details',
       { class: 'empresa', 'data-id': e.id, open: estado.abertas.has(e.id) },
@@ -185,9 +227,10 @@
         h('span', { class: 'empresa-nome' }, e.nome),
         h('span', { class: 'empresa-info' }, info),
         h('span', { class: `etiqueta ${e.ativa ? 'ativa' : 'suspensa'}` }, e.ativa ? 'Ativa' : 'Suspensa'),
+        etiquetaAcesso(e),
         minha ? h('span', { class: 'etiqueta' }, 'Administração') : null
       ),
-      h('div', { class: 'empresa-corpo' }, aviso, tabelaUsuarios(e, aviso), formUsuario(e, aviso), dadosEmpresa(e, minha, aviso))
+      h('div', { class: 'empresa-corpo' }, aviso, tabelaUsuarios(e, aviso), formUsuario(e, aviso), blocoUso(e), dadosEmpresa(e, minha, aviso))
     );
     bloco.addEventListener('toggle', () => (bloco.open ? estado.abertas.add(e.id) : estado.abertas.delete(e.id)));
     return bloco;
@@ -265,24 +308,116 @@
     return h('div', { class: 'sub' }, h('h3', null, 'Novo usuário'), form);
   }
 
+  // ------------------------------------------------------------ uso
+
+  const PAGINA_USO = { lote: 'Consulta em lote', fornecedores: 'Fornecedores', login: '', '': '' };
+
+  function descreverUso(u) {
+    if (u.tipo === 'login') return 'Entrou no sistema';
+    if (u.tipo === 'receita') return `${plural(u.consultados, 'verificação', 'verificações')} na Receita`;
+    return (
+      `Consulta: ${plural(u.consultados, 'CNPJ consultado', 'CNPJs consultados')}, ${milhar(u.reaproveitados)} ` +
+      `${u.reaproveitados === 1 ? 'reaproveitado' : 'reaproveitados'}${u.falhas ? `, ${milhar(u.falhas)} sem resultado` : ''}`
+    );
+  }
+
+  async function carregarHistorico(e, alvo) {
+    let r;
+    try {
+      r = await S.obterCliente()
+        .from('uso')
+        .select('criado_em, tipo, pagina, consultados, reaproveitados, falhas, perfil:perfis(nome)')
+        .eq('empresa_id', e.id)
+        .order('criado_em', { ascending: false })
+        .limit(20);
+    } catch (err) {
+      r = { error: err };
+    }
+    if (r.error) return alvo.replaceChildren(h('p', { class: 'dica' }, 'Não deu para carregar os registros.'));
+    if (!r.data.length) return alvo.replaceChildren(h('p', { class: 'dica' }, 'Nenhum registro.'));
+    alvo.replaceChildren(
+      h(
+        'div',
+        { class: 'tabela-rolagem' },
+        h(
+          'table',
+          null,
+          h('thead', null, h('tr', null, ['Quando', 'Quem', 'O quê', 'Onde'].map((t) => h('th', { scope: 'col' }, t)))),
+          h(
+            'tbody',
+            null,
+            r.data.map((u) =>
+              h(
+                'tr',
+                null,
+                h('td', { class: 'num' }, dataHora(u.criado_em)),
+                h('td', null, (u.perfil && u.perfil.nome) || '(usuário removido)'),
+                h('td', null, descreverUso(u)),
+                h('td', null, PAGINA_USO[u.pagina] || '')
+              )
+            )
+          )
+        )
+      ),
+      h('p', { class: 'dica' }, 'Os 20 registros mais recentes.')
+    );
+  }
+
+  function blocoUso(e) {
+    const u = estado.uso.get(e.id);
+    const n = (v) => Number(v || 0);
+    const resumo = u
+      ? [
+          `${plural(n(u.consultas), 'consulta', 'consultas')} (${milhar(u.consultados)} CNPJs consultados, ${milhar(u.reaproveitados)} reaproveitados)`,
+          plural(n(u.receita), 'verificação na Receita', 'verificações na Receita'),
+          `${plural(n(u.acessos), 'entrada', 'entradas')} no sistema`,
+        ].join(' · ')
+      : 'Nenhum uso registrado.';
+    let det = null;
+    if (u) {
+      const alvo = h('div', null, h('p', { class: 'dica' }, 'Carregando…'));
+      det = h('details', { class: 'registros' }, h('summary', null, 'Ver os últimos registros'), alvo);
+      let carregado = false;
+      det.addEventListener('toggle', () => {
+        if (!det.open || carregado) return;
+        carregado = true;
+        carregarHistorico(e, alvo);
+      });
+    }
+    return h('div', { class: 'sub uso' }, h('h3', null, `Uso nos últimos ${DIAS_USO} dias`), h('p', { class: 'dica', style: 'margin-top:0' }, resumo), det);
+  }
+
   function dadosEmpresa(e, minha, aviso) {
     const nome = h('input', { type: 'text', maxlength: '120', autocomplete: 'off', value: e.nome, required: true });
     const cnpj = h('input', { type: 'text', maxlength: '18', autocomplete: 'off', spellcheck: 'false', value: formatarCnpj(e.cnpj) });
+    // a empresa do administrador nunca tem data para acabar
+    const ate = !minha && estado.temAcessoAte ? h('input', { type: 'date', min: '2020-01-01', max: '2100-12-31', value: e.ativa_ate || '' }) : null;
     const salvar = h('button', { class: 'botao', type: 'submit' }, 'Salvar alterações');
     const form = h(
       'form',
       { class: 'form-linha', novalidate: true },
       h('label', { class: 'campo' }, 'Nome da empresa', nome),
       h('label', { class: 'campo' }, 'CNPJ (opcional)', cnpj),
+      ate ? h('label', { class: 'campo campo-data' }, 'Acesso até (opcional)', ate) : null,
       salvar
     );
     form.addEventListener('submit', (ev) => {
       ev.preventDefault();
+      if (ate && ate.validity.badInput) return caixa(aviso, 'erro', 'Data de acesso inválida.');
+      const dados = { id: e.id, nome: nome.value, cnpj: cnpj.value };
+      if (ate && ate.value !== (e.ativa_ate || '')) dados.ativaAte = ate.value;
       agir(e, salvar, aviso, async () => {
-        await chamar('editarEmpresa', { id: e.id, nome: nome.value, cnpj: cnpj.value });
-        return 'Dados da empresa salvos.';
+        await chamar('editarEmpresa', dados);
+        if (!('ativaAte' in dados)) return 'Dados da empresa salvos.';
+        if (!dados.ativaAte) return 'Dados salvos. O acesso não tem mais data para acabar.';
+        return diasAte(dados.ativaAte) < 0
+          ? `Dados salvos. O acesso terminou em ${B.paraBR(dados.ativaAte)}: os usuários não conseguem mais entrar.`
+          : `Dados salvos. O acesso vai até ${B.paraBR(dados.ativaAte)}; depois disso, os usuários não conseguem mais entrar.`;
       });
     });
+    const explicacao = ate
+      ? h('p', { class: 'dica' }, 'Acesso até: depois desse dia, os usuários da empresa não conseguem mais entrar. Faltando 7 dias, eles veem um aviso. Em branco, o acesso não acaba.')
+      : null;
 
     let situacao;
     if (minha) {
@@ -321,7 +456,7 @@
       });
       situacao = h('div', { class: 'acoes', style: 'margin-top:14px' }, alternar, excluir);
     }
-    return h('details', { class: 'mais' }, h('summary', null, 'Editar, suspender ou excluir a empresa'), form, situacao);
+    return h('details', { class: 'mais' }, h('summary', null, 'Editar, suspender ou excluir a empresa'), form, explicacao, situacao);
   }
 
   // ------------------------------------------------------------ nova empresa

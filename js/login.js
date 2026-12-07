@@ -33,6 +33,7 @@
   const MENSAGENS = {
     saiu: ['ok', 'Você saiu do sistema.'],
     suspensa: ['erro', 'O acesso desta empresa está suspenso. Fale com a Foxcont.'],
+    vencida: ['erro', 'O período de acesso desta empresa terminou. Fale com a Foxcont para renovar.'],
     'sem-acesso': ['erro', 'Este usuário não tem acesso ao sistema. Fale com a Foxcont.'],
     erro: ['erro', ERRO_CONEXAO],
     biblioteca: ['erro', 'Não deu para carregar o login. Confira a internet e recarregue a página.'],
@@ -100,8 +101,10 @@
       if (r.perfil.trocar_senha) return mostrarTroca(r.perfil);
       return location.replace(volta);
     }
-    if (r.motivo === 'sem-acesso' || r.motivo === 'suspensa') await S.sair();
-    if (r.motivo !== 'sem-sessao') avisarMotivo(r.motivo);
+    if (r.motivo === 'sem-acesso' || r.motivo === 'suspensa' || r.motivo === 'vencida') await S.sair();
+    if (r.motivo === 'vencida' && r.ate) {
+      avisar('erro', `O período de acesso desta empresa terminou em ${S.paraBR(r.ate)}. Fale com a Foxcont para renovar.`);
+    } else if (r.motivo !== 'sem-sessao') avisarMotivo(r.motivo);
     mostrarEntrada();
   }
 
@@ -128,6 +131,8 @@
       } else {
         el.senha.value = '';
         r = await S.carregarPerfil();
+        // registra a entrada (espera no máximo 1,5 s para não atrasar)
+        if (r.perfil) await Promise.race([S.registrarUso(r.perfil, 'login', { pagina: 'login' }), new Promise((ok) => setTimeout(ok, 1500))]);
       }
     } catch (e) {
       avisar('erro', ERRO_CONEXAO);
