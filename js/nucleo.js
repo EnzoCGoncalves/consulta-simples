@@ -1289,6 +1289,7 @@
     documentoZerado,
     tratarCnpj,
     formatarCnpj,
+    corrigirXls,
     localizarColunas,
     lerPlanilha,
     interpretarPadraoReceita,

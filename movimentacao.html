@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="pt-BR" class="carregando" data-exigir="usuario">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <title>Movimentação – Consulta Simples em Lote</title>
+  <link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+  <header class="topo">
+    <div class="conteudo">
+      <div class="barra-topo">
+        <nav class="abas" aria-label="Páginas do site">
+          <a href="index.html">Consulta em lote</a>
+          <a href="fornecedores.html">Fornecedores</a>
+          <a href="movimentacao.html" aria-current="page">Movimentação</a>
+        </nav>
+        <div id="sessao" class="sessao" hidden></div>
+      </div>
+      <h1>Movimentação dos fornecedores</h1>
+      <p>Junte o relatório de fornecedores com o Acompanhamento de Entradas do Domínio. Sai uma tabela só, com a classificação de cada fornecedor e os valores das compras, apenas de quem teve movimentação no período.</p>
+    </div>
+  </header>
+
+  <main class="conteudo">
+    <section class="cartao" aria-labelledby="t1">
+      <h2 id="t1"><span class="passo" aria-hidden="true">1</span> Envie as duas planilhas</h2>
+      <div class="zonas">
+        <div>
+          <label id="zonaForn" class="zona" for="arquivoForn">
+            <input id="arquivoForn" class="oculto" type="file" multiple accept=".xlsx,.xlsm,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 17v-6"/><path d="m9.5 13.5 2.5-2.5 2.5 2.5"/>
+            </svg>
+            <span class="zona-titulo">Relatório de fornecedores</span>
+            <span class="zona-sub">O .xlsx baixado na Consulta em lote ou em Fornecedores</span>
+          </label>
+          <p id="statusForn" class="arquivo-status" aria-live="polite"></p>
+        </div>
+        <div>
+          <label id="zonaEnt" class="zona" for="arquivoEnt">
+            <input id="arquivoEnt" class="oculto" type="file" multiple accept=".xls,.xlsx,.xlsm,application/vnd.ms-excel">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 17v-6"/><path d="m9.5 13.5 2.5-2.5 2.5 2.5"/>
+            </svg>
+            <span class="zona-titulo">Acompanhamento de Entradas</span>
+            <span class="zona-sub">Relatório do Domínio agrupado por fornecedor (.xls)</span>
+          </label>
+          <p id="statusEnt" class="arquivo-status" aria-live="polite"></p>
+        </div>
+      </div>
+      <p class="dica">Pode arrastar as duas de uma vez: o site descobre qual é qual. O Acompanhamento de Entradas não mostra o CNPJ, então o cruzamento é pelo nome do fornecedor.</p>
+      <div id="erro" class="erro-caixa linhas" role="alert" hidden></div>
+    </section>
+
+    <section id="cartaoResultado" class="cartao" aria-labelledby="t2" hidden>
+      <div class="tabela-cab">
+        <h2 id="t2"><span class="passo" aria-hidden="true">2</span> Fornecedores com movimentação</h2>
+        <span id="contagem"></span>
+      </div>
+      <p id="confere" class="dica" style="margin:0"></p>
+      <div id="grupos" class="rel-grupos"></div>
+      <div class="acoes" style="margin-bottom:12px">
+        <button id="baixar" class="botao principal" type="button">Baixar planilha (.xlsx)</button>
+      </div>
+      <div class="tabela-rolagem" tabindex="0" aria-label="Fornecedores com movimentação">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Classificação</th>
+              <th scope="col">Fornecedor</th>
+              <th scope="col">CNPJ</th>
+              <th scope="col" class="valor">Valor contábil</th>
+              <th scope="col">Tributos</th>
+              <th scope="col">Situação no Simples Nacional</th>
+              <th scope="col">Observação do cruzamento</th>
+            </tr>
+          </thead>
+          <tbody id="corpo"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="conteudo">
+    <p>As duas planilhas são lidas e cruzadas no seu próprio navegador: nada é enviado nem fica salvo.</p>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"
+          integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV"
+          crossorigin="anonymous"></script>
+  <script src="js/config.js"></script>
+  <script src="js/sessao.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"
+          integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT"
+          crossorigin="anonymous"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"
+          integrity="sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG"
+          crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script src="js/nucleo.js"></script>
+  <script src="js/relatorio.js"></script>
+  <script src="js/entradas.js"></script>
+  <script src="js/movimentacao.js"></script>
+</body>
+</html>

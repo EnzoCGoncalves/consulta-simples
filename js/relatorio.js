@@ -148,7 +148,7 @@
   }
 
   // Posições em cellXfs (ver ESTILOS).
-  const E = { normal: 0, titulo: 1, suave: 2, cabecalho: 3, texto: 4, inteiro: 5, porcento: 6, data: 7, quebra: 8, link: 9, totalTexto: 10, totalInteiro: 11, totalPorcento: 12, subtitulo: 13, aviso: 14, dinamica: 15, cabecalhoCentro: 16 };
+  const E = { normal: 0, titulo: 1, suave: 2, cabecalho: 3, texto: 4, inteiro: 5, porcento: 6, data: 7, quebra: 8, link: 9, totalTexto: 10, totalInteiro: 11, totalPorcento: 12, subtitulo: 13, aviso: 14, dinamica: 15, cabecalhoCentro: 16, dinheiro: 17, totalDinheiro: 18 };
 
   const fonte = (extra, cor) => `<font>${extra}<color rgb="FF${cor}"/><name val="Calibri"/><family val="2"/></font>`;
   const xf = (num, f, fill, borda, alinha, extra) =>
@@ -163,7 +163,7 @@
     '<borders count="3"><border><left/><right/><top/><bottom/><diagonal/></border>' +
     '<border><left/><right/><top/><bottom style="thin"><color rgb="FFDDE2E8"/></bottom><diagonal/></border>' +
     '<border><left/><right/><top style="thin"><color rgb="FF667085"/></top><bottom/><diagonal/></border></borders>' +
-    '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="17">' +
+    '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="19">' +
     [
       xf(0, 0, 0, 0),
       xf(0, 1, 0, 0),
@@ -182,6 +182,8 @@
       xf(0, 7, 0, 0),
       xf(0, 0, 0, 0, '', ' pivotButton="1"'),
       xf(0, 3, 2, 0, 'horizontal="center" vertical="center" wrapText="1"'),
+      xf(4, 0, 0, 1, 'vertical="center"'),
+      xf(4, 5, 0, 2),
     ].join('') +
     '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles><dxfs count="0"/>' +
     '<tableStyles count="0" defaultTableStyle="TableStyleMedium2" defaultPivotStyle="PivotStyleLight16"/></styleSheet>';
@@ -626,7 +628,14 @@
       dados: info.linhas,
       colunas: info.colunas.map((t, i) => ({ t, v: (l) => l[i], w: i === 0 ? 46 : i === 1 ? 20 : i === info.colunas.length - 1 ? 70 : 36, s: i === 1 ? E.texto : 0 })),
     });
+    return empacotar(JSZip, pasta);
+  }
 
+  /** Fecha a pasta de trabalho (workbook, estilos, tema, textos) e devolve os bytes do .xlsx. */
+  async function empacotar(JSZip, pasta) {
+    if (!JSZip) throw new Error('a biblioteca de compactação (JSZip) não carregou; confira a internet e recarregue a página');
+    const caches = pasta.caches || [];
+    const temDinamica = !!pasta.arquivos['xl/pivotCache/pivotCacheDefinition1.xml'];
     const rels = [];
     const relacionar = (tipo, alvo) => {
       rels.push(`<Relationship Id="rId${rels.length + 1}" Type="${tipo}" Target="${alvo}"/>`);
@@ -636,19 +645,21 @@
     relacionar(`${REL}styles`, 'styles.xml');
     relacionar(`${REL}theme`, 'theme/theme1.xml');
     relacionar(`${REL}sharedStrings`, 'sharedStrings.xml');
-    const idDinamica = relacionar(`${REL}pivotCacheDefinition`, 'pivotCache/pivotCacheDefinition1.xml');
+    const idDinamica = temDinamica ? relacionar(`${REL}pivotCacheDefinition`, 'pivotCache/pivotCacheDefinition1.xml') : '';
     const filtros = { true: '', false: '' };
-    pasta.caches.forEach((c, i) => {
+    caches.forEach((c, i) => {
       pasta.arquivos[`xl/slicerCaches/slicerCache${i + 1}.xml`] = c.xml;
       pasta.tipos.push([`/xl/slicerCaches/slicerCache${i + 1}.xml`, 'application/vnd.ms-excel.slicerCache+xml']);
       filtros[c.deTabela] += `<x14:slicerCache r:id="${relacionar(`${REL_MS}slicerCache`, `slicerCaches/slicerCache${i + 1}.xml`)}"/>`;
       pasta.nomes.push(`<definedName name="${c.nome}">#N/A</definedName>`);
     });
+    const extensoes =
+      (filtros.false ? `<ext uri="{BBE1A952-AA13-448e-AADC-164F8A28A991}" xmlns:x14="${NS_X14}"><x14:slicerCaches>${filtros.false}</x14:slicerCaches></ext>` : '') +
+      (filtros.true ? `<ext uri="{46BE6895-7355-4a93-B00E-2C351335B9C9}" xmlns:x15="${NS_X15}"><x15:slicerCaches xmlns:x14="${NS_X14}">${filtros.true}</x15:slicerCaches></ext>` : '');
     pasta.arquivos['xl/workbook.xml'] =
       `${XML}<workbook xmlns="${NS}" xmlns:r="${NS_R}"><workbookPr/><bookViews><workbookView xWindow="0" yWindow="0" windowWidth="24000" windowHeight="12000" tabRatio="850"/></bookViews><sheets>${abas}</sheets>` +
-      `<definedNames>${pasta.nomes.join('')}</definedNames><calcPr calcId="191029" fullCalcOnLoad="1"/><pivotCaches><pivotCache cacheId="1" r:id="${idDinamica}"/></pivotCaches>` +
-      `<extLst><ext uri="{BBE1A952-AA13-448e-AADC-164F8A28A991}" xmlns:x14="${NS_X14}"><x14:slicerCaches>${filtros.false}</x14:slicerCaches></ext>` +
-      `<ext uri="{46BE6895-7355-4a93-B00E-2C351335B9C9}" xmlns:x15="${NS_X15}"><x15:slicerCaches xmlns:x14="${NS_X14}">${filtros.true}</x15:slicerCaches></ext></extLst></workbook>`;
+      `${pasta.nomes.length ? `<definedNames>${pasta.nomes.join('')}</definedNames>` : ''}<calcPr calcId="191029" fullCalcOnLoad="1"/>` +
+      `${temDinamica ? `<pivotCaches><pivotCache cacheId="1" r:id="${idDinamica}"/></pivotCaches>` : ''}${extensoes ? `<extLst>${extensoes}</extLst>` : ''}</workbook>`;
     pasta.arquivos['xl/_rels/workbook.xml.rels'] = relsXml(rels);
     pasta.arquivos['xl/styles.xml'] = ESTILOS;
     pasta.arquivos['xl/theme/theme1.xml'] = TEMA;
@@ -674,5 +685,8 @@
 
   const nomeArquivo = (d) => `relatorio_fornecedores_${N.hojeISO(d)}.xlsx`;
 
-  return { GRUPOS, MOTIVO, classificar, montarFornecedores, contar, gerar, nomeArquivo };
+  // Peças para montar outras planilhas com o mesmo visual (ex.: js/entradas.js).
+  const planilha = { E, VERDE, novaPasta, celula, linhaXml, adicionarAba, adicionarTabela, letra, dataExcel, empacotar };
+
+  return { GRUPOS, MOTIVO, classificar, montarFornecedores, contar, gerar, nomeArquivo, planilha };
 });

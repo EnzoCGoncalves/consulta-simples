@@ -1,0 +1,542 @@
+/*
+ * Movimentação dos fornecedores: cruza o relatório de fornecedores (CNPJ e situação no Simples)
+ * com o Acompanhamento de Entradas do Domínio (valores por fornecedor, sem CNPJ) e monta uma
+ * tabela só, com os fornecedores que tiveram movimentação.
+ * Não usa DOM: funciona no navegador (window.Entradas) e no Node, para poder ser testado.
+ */
+(function (raiz, fabrica) {
+  const node = typeof module === 'object' && module.exports;
+  const api = node ? fabrica(require('./nucleo.js'), require('./relatorio.js')) : fabrica(raiz.Nucleo, raiz.Relatorio);
+  if (node) module.exports = api;
+  else raiz.Entradas = api;
+})(typeof self !== 'undefined' ? self : this, function (N, R) {
+  'use strict';
+
+  const MEDIDAS = [
+    { id: 'base', titulo: 'Base de cálculo', cab: /^BASE\b/ },
+    { id: 'valor', titulo: 'Valor', cab: /^VALOR$/ },
+    { id: 'isentas', titulo: 'Isentas', cab: /^ISENTA/ },
+    { id: 'outras', titulo: 'Outras', cab: /^OUTRA/ },
+  ];
+  const SEM_CNPJ = 'Sem CNPJ no relatório';
+  const CONFERIR = 'A conferir';
+  // Colunas do relatório que não interessam aqui (a última fica oculta, só serve à tabela dinâmica).
+  const COLUNAS_FORA = ['LINHA NA PLANILHA', 'FORNECEDOR E CNPJ'];
+
+  const texto = (v) => (v == null ? '' : String(v)).replace(/\s+/g, ' ').trim();
+  const centavos = (v) => Math.round(v * 100) / 100;
+  const chaveNome = (nome) => N.normalizarCabecalho(nome);
+  // Mesmas palavras em outra ordem: "(APELIDO) NOME LTDA" = "NOME LTDA (APELIDO)".
+  const chavePalavras = (nome) => chaveNome(nome).split(' ').sort().join(' ');
+
+  /** 1234.5, "1.234,50", "1234,5" → número; vazio ou texto → null. */
+  function numero(v) {
+    if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+    const t = texto(v).replace(/^R\$\s*/i, '');
+    if (!t) return null;
+    if (/^-?\d{1,3}(\.\d{3})*(,\d+)?$/.test(t) || /^-?\d+,\d+$/.test(t)) return Number(t.replace(/\./g, '').replace(',', '.'));
+    return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : null;
+  }
+
+  function matrizDaAba(XLSX, ws) {
+    return XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: true });
+  }
+
+  function abrir(XLSX, dados) {
+    return XLSX.read(N.corrigirXls(XLSX, dados), { type: 'array', cellDates: false, cellNF: true });
+  }
+
+  // ---------------------------------------------------------------- Acompanhamento de Entradas
+
+  const ROTULO_FORNECEDOR = /^fornecedor\s*:/i;
+  const primeiroTexto = (linha) => texto((linha || []).find((v) => texto(v)));
+
+  /** Valor ao lado de um rótulo do topo ("CNPJ:", "Período:"), nas primeiras linhas. */
+  function rotulo(matriz, re, ate) {
+    for (let r = 0; r < Math.min(ate, matriz.length); r++) {
+      const linha = matriz[r] || [];
+      const c = linha.findIndex((v) => re.test(N.normalizarCabecalho(v)) && /:\s*$/.test(texto(v)));
+      if (c < 0) continue;
+      const valor = linha.slice(c + 1).find((v) => texto(v));
+      if (valor != null) return texto(valor);
+    }
+    return '';
+  }
+
+  function cabecalhoEntradas(matriz) {
+    for (let r = 0; r < matriz.length; r++) {
+      const nomes = (matriz[r] || []).map((v) => N.normalizarCabecalho(v));
+      const iTipo = nomes.indexOf('TIPO');
+      const iContabil = nomes.findIndex((n) => /^VALOR CONTABIL$/.test(n));
+      if (iTipo < 0 || iContabil < 0) continue;
+      const col = { linha: r, tipo: iTipo, contabil: iContabil };
+      for (const m of MEDIDAS) col[m.id] = nomes.findIndex((n, c) => c !== iContabil && m.cab.test(n));
+      return col;
+    }
+    return null;
+  }
+
+  /** CNPJ completo e válido escrito na linha do fornecedor (alguns relatórios mostram). */
+  function cnpjNaLinha(linha) {
+    for (const v of linha || []) {
+      const m = /\b\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}\b/.exec(texto(v));
+      if (m) {
+        const t = N.tratarCnpj(m[0]);
+        if (t.valido) return t.cnpj;
+      }
+    }
+    return '';
+  }
+
+  /** Lê o "Acompanhamento de Entradas" do Domínio: um bloco por fornecedor, com o valor contábil e os tributos. */
+  function lerEntradas(XLSX, dados) {
+    const wb = abrir(XLSX, dados);
+    let matriz = null;
+    let col = null;
+    for (const nome of wb.SheetNames) {
+      const ws = wb.Sheets[nome];
+      if (!ws || !ws['!ref']) continue;
+      const m = matrizDaAba(XLSX, ws);
+      const c = cabecalhoEntradas(m);
+      if (c && m.some((l) => ROTULO_FORNECEDOR.test(primeiroTexto(l)))) {
+        matriz = m;
+        col = c;
+        break;
+      }
+    }
+    if (!matriz) {
+      throw new Error(
+        'Não reconheci o Acompanhamento de Entradas: faltam as linhas “Fornecedor:” e o cabeçalho com “Valor Contábil” e “Tipo”. ' +
+          'Gere o relatório no Domínio agrupado por fornecedor e salve em Excel.'
+      );
+    }
+
+    const blocos = [];
+    const tipos = [];
+    let atual = null;
+    let noTotal = false;
+    let totalGeral = null;
+    for (let r = 0; r < matriz.length; r++) {
+      const linha = matriz[r] || [];
+      const primeiro = primeiroTexto(linha);
+      if (ROTULO_FORNECEDOR.test(primeiro)) {
+        const nome = primeiro.replace(ROTULO_FORNECEDOR, '').trim() || texto(linha.slice(linha.findIndex((v) => texto(v)) + 1).find((v) => texto(v)));
+        atual = { nome, cnpj: cnpjNaLinha(linha), linha: r + 1, valorContabil: 0, tributos: {}, ordem: [] };
+        blocos.push(atual);
+        noTotal = false;
+        continue;
+      }
+      if (/^total geral\b/i.test(primeiro)) {
+        atual = null;
+        noTotal = true;
+        continue;
+      }
+      const tipo = texto(linha[col.tipo]);
+      if (!tipo || N.normalizarCabecalho(tipo) === 'TIPO') continue; // linha em branco, título de página ou cabeçalho repetido
+      const contabil = numero(linha[col.contabil]);
+      if (noTotal) {
+        if (totalGeral == null && contabil != null) totalGeral = contabil;
+        continue;
+      }
+      // Antes do primeiro fornecedor, ou subtotal ("Total ..."), não é movimento de ninguém.
+      if (!atual || (typeof linha.find((v) => texto(v)) === 'string' && /^total\b/i.test(primeiro))) continue;
+      if (contabil != null) atual.valorContabil += contabil;
+      if (!atual.tributos[tipo]) {
+        atual.tributos[tipo] = { base: 0, valor: 0, isentas: 0, outras: 0 };
+        atual.ordem.push(tipo);
+      }
+      if (!tipos.includes(tipo)) tipos.push(tipo);
+      for (const m of MEDIDAS) {
+        const v = col[m.id] >= 0 ? numero(linha[col[m.id]]) : null;
+        if (v != null) atual.tributos[tipo][m.id] += v;
+      }
+    }
+    if (!blocos.length) throw new Error('O Acompanhamento de Entradas não tem nenhum fornecedor.');
+    for (const b of blocos) {
+      b.valorContabil = centavos(b.valorContabil);
+      for (const t of Object.values(b.tributos)) for (const m of MEDIDAS) t[m.id] = centavos(t[m.id]);
+    }
+    return {
+      empresa: primeiroTexto(matriz[0]),
+      cnpjEmpresa: rotulo(matriz, /^CNPJ$/, col.linha),
+      periodo: rotulo(matriz, /^PERIODO$/, col.linha),
+      blocos,
+      tipos,
+      totalGeral: totalGeral == null ? null : centavos(totalGeral),
+    };
+  }
+
+  // ---------------------------------------------------------------- relatório de fornecedores
+
+  /** Valor da célula como aparece no Excel: datas viram "dd/mm/aaaa". */
+  function valorExibido(XLSX, ws, r, c, bruto) {
+    const cel = ws[XLSX.utils.encode_cell({ r, c })];
+    if (cel && cel.t === 'n' && cel.z && XLSX.SSF.is_date(cel.z)) return XLSX.SSF.format('dd/mm/yyyy', cel.v);
+    if (cel && cel.t === 'd' && cel.v instanceof Date) return XLSX.SSF.format('dd/mm/yyyy', cel.v);
+    return typeof bruto === 'string' ? texto(bruto) : bruto;
+  }
+
+  /**
+   * Lê a lista de fornecedores: o relatório baixado no site (aba Fornecedores) ou outra planilha com CNPJ
+   * e nome. Escolhe a aba com mais CNPJs e, no empate, a com mais colunas.
+   */
+  function lerFornecedores(XLSX, dados) {
+    const wb = abrir(XLSX, dados);
+    let melhor = null;
+    for (const nome of wb.SheetNames) {
+      const ws = wb.Sheets[nome];
+      if (!ws || !ws['!ref']) continue;
+      const matriz = matrizDaAba(XLSX, ws);
+      const cab = N.localizarColunas(matriz);
+      if (!cab || !cab.cnpjs) continue;
+      const titulos = cab.linha >= 0 ? (matriz[cab.linha] || []).filter((v) => texto(v)).length : 0;
+      if (!melhor || cab.cnpjs > melhor.cab.cnpjs || (cab.cnpjs === melhor.cab.cnpjs && titulos > melhor.titulos)) melhor = { nome, ws, matriz, cab, titulos };
+    }
+    if (!melhor) {
+      throw new Error('Não encontrei nenhuma coluna com CNPJ nesta planilha. Use o relatório de fornecedores baixado na Consulta em lote ou em Fornecedores.');
+    }
+    const { ws, matriz, cab } = melhor;
+    const inicio = XLSX.utils.decode_range(ws['!ref']).s;
+    const largura = matriz.reduce((m, l) => Math.max(m, (l || []).length), 0);
+    const ocultas = ws['!cols'] || [];
+    const cabecalho = cab.linha >= 0 ? matriz[cab.linha] || [] : [];
+    const colunas = [];
+    for (let c = 0; c < largura; c++) {
+      const titulo = texto(cabecalho[c]);
+      if (c === cab.iCnpj || c === cab.iEmpresa) continue;
+      if (!titulo || COLUNAS_FORA.includes(N.normalizarCabecalho(titulo))) continue;
+      if (ocultas[inicio.c + c] && ocultas[inicio.c + c].hidden) continue;
+      colunas.push({ c, titulo });
+    }
+
+    const lista = [];
+    const vistos = new Set();
+    for (let r = cab.linha + 1; r < matriz.length; r++) {
+      const linha = matriz[r] || [];
+      const t = N.tratarCnpj(linha[cab.iCnpj]);
+      if (!t.valido || vistos.has(t.cnpj)) continue;
+      vistos.add(t.cnpj);
+      const campos = {};
+      for (const k of colunas) campos[k.titulo] = valorExibido(XLSX, ws, inicio.r + r, inicio.c + k.c, linha[k.c]);
+      lista.push({ cnpj: t.cnpj, nome: cab.iEmpresa >= 0 ? texto(linha[cab.iEmpresa]) : '', campos });
+    }
+    if (!lista.length) throw new Error('A planilha de fornecedores não tem nenhum CNPJ válido.');
+    return { aba: melhor.nome, colunas: colunas.map((k) => k.titulo), fornecedores: lista, temNome: cab.iEmpresa >= 0 };
+  }
+
+  /** Diz qual das duas planilhas é: Acompanhamento de Entradas ou lista de fornecedores. */
+  function identificar(XLSX, dados) {
+    try {
+      return { tipo: 'entradas', entradas: lerEntradas(XLSX, dados) };
+    } catch (e) {
+      if (!/^Não reconheci o Acompanhamento/.test(e.message)) throw e;
+    }
+    return { tipo: 'fornecedores', fornecedores: lerFornecedores(XLSX, dados) };
+  }
+
+  // ---------------------------------------------------------------- cruzamento
+
+  const somarTributos = (destino, origem, ordem) => {
+    for (const tipo of Object.keys(origem)) {
+      if (!destino[tipo]) {
+        destino[tipo] = { base: 0, valor: 0, isentas: 0, outras: 0 };
+        if (ordem && !ordem.includes(tipo)) ordem.push(tipo);
+      }
+      for (const m of MEDIDAS) destino[tipo][m.id] = centavos(destino[tipo][m.id] + origem[tipo][m.id]);
+    }
+  };
+
+  function juntarBlocos(blocos) {
+    const g = { valorContabil: 0, tributos: {}, ordem: [] };
+    for (const b of blocos) {
+      g.valorContabil = centavos(g.valorContabil + b.valorContabil);
+      somarTributos(g.tributos, b.tributos, g.ordem);
+    }
+    return g;
+  }
+
+  /**
+   * entradas: de lerEntradas; lista: de lerFornecedores. O Acompanhamento de Entradas não mostra o CNPJ,
+   * então o cruzamento é pelo nome (igual, sem acento e pontuação; ou com as mesmas palavras em outra ordem).
+   * Nome com mais de um CNPJ no relatório vira uma linha só, com os valores somados.
+   */
+  function cruzar(entradas, lista) {
+    const porCnpj = new Map(lista.fornecedores.map((f) => [f.cnpj, f]));
+    const indice = (chave) => {
+      const m = new Map();
+      for (const f of lista.fornecedores) {
+        const k = chave(f.nome);
+        if (!k) continue;
+        if (!m.has(k)) m.set(k, []);
+        m.get(k).push(f);
+      }
+      return m;
+    };
+    const porNome = indice(chaveNome);
+    const porPalavras = indice(chavePalavras);
+
+    const grupos = new Map();
+    const fora = new Map();
+    for (const b of entradas.blocos) {
+      let candidatos = [];
+      let como = 'nome';
+      if (b.cnpj) {
+        como = 'cnpj';
+        if (porCnpj.has(b.cnpj)) candidatos = [porCnpj.get(b.cnpj)];
+      } else if (porNome.has(chaveNome(b.nome))) {
+        candidatos = porNome.get(chaveNome(b.nome));
+      } else if (porPalavras.has(chavePalavras(b.nome))) {
+        candidatos = porPalavras.get(chavePalavras(b.nome));
+        como = 'palavras';
+      }
+      if (!candidatos.length) {
+        const k = b.cnpj || chaveNome(b.nome);
+        if (!fora.has(k)) fora.set(k, { nome: b.nome, cnpj: b.cnpj, blocos: [] });
+        fora.get(k).blocos.push(b);
+        continue;
+      }
+      const k = candidatos.map((f) => f.cnpj).sort().join(',');
+      if (!grupos.has(k)) grupos.set(k, { fornecedores: candidatos, blocos: [], como, nomesEntradas: [] });
+      const g = grupos.get(k);
+      g.blocos.push(b);
+      if (!g.nomesEntradas.includes(b.nome)) g.nomesEntradas.push(b.nome);
+      if (como === 'palavras') g.como = 'palavras';
+    }
+
+    const linhas = [...grupos.values()].map((g) => {
+      const soma = juntarBlocos(g.blocos);
+      const varios = g.fornecedores.length > 1;
+      const f0 = g.fornecedores[0];
+      const campos = {};
+      for (const t of lista.colunas) {
+        const valores = [...new Set(g.fornecedores.map((f) => f.campos[t] == null ? '' : String(f.campos[t])))];
+        if (valores.length === 1) campos[t] = f0.campos[t];
+        else campos[t] = N.normalizarCabecalho(t) === 'CLASSIFICACAO' ? CONFERIR : 'Vários';
+      }
+      const notas = [];
+      if (varios) {
+        const raizes = [...new Set(g.fornecedores.map((f) => N.raizCnpj(f.cnpj)))];
+        const daRaiz = raizes.length === 1 ? `, todos da raiz ${N.formatarCnpj(f0.cnpj).slice(0, 10)}` : '';
+        notas.push(
+          `${g.fornecedores.length} CNPJs com este nome no relatório${daRaiz}. O Acompanhamento de Entradas não mostra o CNPJ, então os valores são a soma deles: ` +
+            g.fornecedores.map((f) => N.formatarCnpj(f.cnpj)).join(', ')
+        );
+      }
+      if (g.como === 'palavras') notas.push(`Achado pelas palavras do nome, em outra ordem (no Acompanhamento de Entradas: ${g.nomesEntradas.join('; ')}).`);
+      if (!varios && g.blocos.length > 1) notas.push(`${g.blocos.length} cadastros com este nome no Acompanhamento de Entradas; os valores foram somados.`);
+      return {
+        nome: varios ? g.nomesEntradas[0] : f0.nome || g.nomesEntradas[0],
+        cnpj: varios ? `Vários (${g.fornecedores.length})` : N.formatarCnpj(f0.cnpj),
+        varios,
+        campos,
+        valorContabil: soma.valorContabil,
+        tributos: soma.tributos,
+        ordem: soma.ordem,
+        nota: notas.join(' '),
+      };
+    });
+
+    const semCnpj = [...fora.values()].map((x) => {
+      const soma = juntarBlocos(x.blocos);
+      return {
+        nome: x.nome,
+        cnpj: x.cnpj ? N.formatarCnpj(x.cnpj) : '',
+        valorContabil: soma.valorContabil,
+        tributos: soma.tributos,
+        ordem: soma.ordem,
+        nota:
+          (x.cnpj ? 'CNPJ fora do relatório de fornecedores.' : 'Nome fora do relatório de fornecedores: pessoa física (CPF) ou CNPJ que não foi consultado.') +
+          (x.blocos.length > 1 ? ` ${x.blocos.length} cadastros com este nome; os valores foram somados.` : ''),
+      };
+    });
+
+    // Colunas de valores: só as que têm algum número diferente de zero no arquivo.
+    const medidas = [];
+    for (const tipo of entradas.tipos) {
+      for (const m of MEDIDAS) {
+        if (entradas.blocos.some((b) => b.tributos[tipo] && b.tributos[tipo][m.id])) medidas.push({ tipo, medida: m.id, titulo: `${tipo} – ${m.titulo}` });
+      }
+    }
+
+    // Ordem: grupo (na ordem em que aparecem no relatório), depois o maior valor primeiro.
+    const tituloClasse = lista.colunas.find((t) => N.normalizarCabecalho(t) === 'CLASSIFICACAO') || '';
+    const ordemClasse = [];
+    for (const f of lista.fornecedores) {
+      const c = tituloClasse ? texto(f.campos[tituloClasse]) : '';
+      if (c && !ordemClasse.includes(c)) ordemClasse.push(c);
+    }
+    if (tituloClasse && !ordemClasse.includes(CONFERIR)) ordemClasse.push(CONFERIR);
+    const classe = (l) => (tituloClasse ? texto(l.campos[tituloClasse]) : '');
+    const posicao = (l) => {
+      const i = ordemClasse.indexOf(classe(l));
+      return i < 0 ? ordemClasse.length : i;
+    };
+    linhas.sort((a, b) => posicao(a) - posicao(b) || b.valorContabil - a.valorContabil || a.nome.localeCompare(b.nome, 'pt-BR'));
+    semCnpj.sort((a, b) => b.valorContabil - a.valorContabil || a.nome.localeCompare(b.nome, 'pt-BR'));
+
+    // Resumo por classificação.
+    const resumo = [];
+    const porClasse = new Map();
+    for (const l of linhas) {
+      const c = classe(l) || 'Com CNPJ no relatório';
+      if (!porClasse.has(c)) porClasse.set(c, { classe: c, fornecedores: 0, valor: 0 });
+      const x = porClasse.get(c);
+      x.fornecedores++;
+      x.valor = centavos(x.valor + l.valorContabil);
+    }
+    for (const c of ordemClasse) if (porClasse.has(c)) resumo.push(porClasse.get(c));
+    for (const [c, x] of porClasse) if (!ordemClasse.includes(c)) resumo.push(x);
+    if (semCnpj.length) resumo.push({ classe: SEM_CNPJ, fornecedores: semCnpj.length, valor: centavos(semCnpj.reduce((s, l) => s + l.valorContabil, 0)), semCnpj: true });
+    const total = centavos(resumo.reduce((s, x) => s + x.valor, 0));
+
+    return {
+      linhas,
+      semCnpj,
+      medidas,
+      colunas: lista.colunas,
+      tituloClasse,
+      resumo,
+      total,
+      totalGeral: entradas.totalGeral,
+      confere: entradas.totalGeral == null ? null : Math.abs(entradas.totalGeral - total) < 0.005,
+      cnpjsComMovimento: linhas.reduce((s, l) => s + (l.varios ? 0 : 1), 0),
+      nomesComVarios: linhas.filter((l) => l.varios).length,
+      empresa: entradas.empresa,
+      cnpjEmpresa: entradas.cnpjEmpresa,
+      periodo: entradas.periodo,
+    };
+  }
+
+  // ---------------------------------------------------------------- planilha
+
+  const tributosTexto = (l) => l.ordem.join(', ');
+  const valorMedida = (l, m) => (l.tributos[m.tipo] ? l.tributos[m.tipo][m.medida] : 0);
+
+  /** Títulos repetidos ganham " (2)", " (3)"…: o Excel não aceita colunas de tabela com o mesmo nome. */
+  function semRepetir(colunas) {
+    const usados = new Set();
+    for (const c of colunas) {
+      let t = c.t;
+      for (let n = 2; usados.has(t.toLowerCase()); n++) t = `${c.t} (${n})`;
+      usados.add(t.toLowerCase());
+      c.t = t;
+    }
+    return colunas;
+  }
+
+  function colunasDaPlanilha(cruz, P) {
+    const E = P.E;
+    const data = (v) => (typeof v === 'string' && /^\d{2}\/\d{2}\/\d{4}$/.test(v) ? P.dataExcel(v) : v);
+    const larguraDe = (t) => (/situa|observ|motivo/i.test(t) ? 40 : /classifica/i.test(t) ? 30 : 18);
+    const doRelatorio = (t) => ({ t, v: (l) => data(l.campos[t]), w: larguraDe(t), s: (l) => (typeof data(l.campos[t]) === 'number' && /^\d{2}\//.test(String(l.campos[t])) ? E.data : 0) });
+    const valores = [{ t: 'Valor contábil', v: (l) => l.valorContabil, w: 16, s: E.dinheiro }, { t: 'Tributos', v: tributosTexto, w: 16 }].concat(
+      cruz.medidas.map((m) => ({ t: m.titulo, v: (l) => valorMedida(l, m), w: 16, s: E.dinheiro }))
+    );
+    const outras = cruz.colunas.filter((t) => t !== cruz.tituloClasse);
+    return semRepetir(
+      (cruz.tituloClasse ? [doRelatorio(cruz.tituloClasse)] : [])
+        .concat([
+          { t: 'Fornecedor', v: (l) => l.nome, w: 46 },
+          { t: 'CNPJ', v: (l) => l.cnpj, w: 21, s: E.texto },
+        ])
+        .concat(valores, outras.map(doRelatorio), [{ t: 'Observação do cruzamento', v: (l) => l.nota, w: 70 }])
+    );
+  }
+
+  /** Linhas de uma tabela que começa em `inicio`; o estilo pode depender da linha. */
+  function linhasTabela(P, pasta, colunas, dados, inicio) {
+    const cab = P.linhaXml(inicio, colunas.map((c, i) => P.celula(pasta, i, inicio, c.t, P.E.cabecalho)), 30);
+    return [cab].concat(
+      dados.map((d, k) =>
+        P.linhaXml(
+          inicio + 1 + k,
+          colunas.map((c, i) => P.celula(pasta, i, inicio + 1 + k, c.v(d), typeof c.s === 'function' ? c.s(d) : c.s))
+        )
+      )
+    );
+  }
+
+  function abaTabela(P, pasta, o) {
+    const linhas = linhasTabela(P, pasta, o.colunas, o.dados, 1);
+    const tabelas = [];
+    if (o.dados.length) tabelas.push(P.adicionarTabela(pasta, o.tabela, `A1:${P.letra(o.colunas.length - 1)}${o.dados.length + 1}`, o.colunas.map((c) => c.t)));
+    else linhas.push(P.linhaXml(2, [P.celula(pasta, 0, 2, o.vazio, P.E.suave)]));
+    P.adicionarAba(pasta, { nome: o.nome, cor: o.cor, linhas, tabelas, congelar: 1, repetir: 1, larguras: o.colunas.map((c) => c.w) });
+  }
+
+  function abaResumo(P, pasta, cruz, info) {
+    const E = P.E;
+    const c = (col, r, v, s) => P.celula(pasta, col, r, v, s);
+    const partes = [cruz.empresa, cruz.cnpjEmpresa ? `CNPJ ${N.formatarCnpj(N.tratarCnpj(cruz.cnpjEmpresa).cnpj) || cruz.cnpjEmpresa}` : '', cruz.periodo ? `Período: ${cruz.periodo}` : '', `Gerado em ${info.data}`].filter(Boolean);
+    const arquivos = [info.arquivoFornecedores && `Fornecedores: ${info.arquivoFornecedores}`, info.arquivoEntradas && `Entradas: ${info.arquivoEntradas}`].filter(Boolean).join('  ·  ');
+    let aviso;
+    let estiloAviso = E.suave;
+    if (cruz.confere === true) aviso = `O total confere com o Total Geral do Acompanhamento de Entradas.`;
+    else if (cruz.confere === false) {
+      aviso = `Atenção: o total (${dinheiro(cruz.total)}) é diferente do Total Geral do Acompanhamento de Entradas (${dinheiro(cruz.totalGeral)}).`;
+      estiloAviso = E.aviso;
+    } else aviso = 'O Acompanhamento de Entradas não tem a linha Total Geral para conferir o total.';
+    const ini = 7;
+    const linhas = [
+      P.linhaXml(1, [c(1, 1, 'Movimentação de fornecedores', E.titulo)], 28),
+      P.linhaXml(2, [c(1, 2, partes.join('  ·  '), E.suave)]),
+      P.linhaXml(3, [c(1, 3, arquivos, E.suave)]),
+      P.linhaXml(4, [c(1, 4, aviso, estiloAviso)]),
+      P.linhaXml(ini - 1, ['Classificação', 'Fornecedores', 'Valor contábil', '% do valor'].map((t, i) => c(i + 1, ini - 1, t, i ? E.cabecalhoCentro : E.cabecalho)), 24),
+    ];
+    cruz.resumo.forEach((x, i) => {
+      const r = ini + i;
+      linhas.push(P.linhaXml(r, [c(1, r, x.classe, E.quebra), c(2, r, x.fornecedores, E.inteiro), c(3, r, x.valor, E.dinheiro), c(4, r, cruz.total ? x.valor / cruz.total : 0, E.porcento)], 20));
+    });
+    const rTotal = ini + cruz.resumo.length;
+    linhas.push(
+      P.linhaXml(rTotal, [
+        c(1, rTotal, 'Total', E.totalTexto),
+        c(2, rTotal, cruz.resumo.reduce((s, x) => s + x.fornecedores, 0), E.totalInteiro),
+        c(3, rTotal, cruz.total, E.totalDinheiro),
+        c(4, rTotal, cruz.total ? 1 : 0, E.totalPorcento),
+      ])
+    );
+    const notas = [
+      'Movimentação: uma linha por fornecedor com compras no período, com a classificação do relatório de fornecedores e os valores do Acompanhamento de Entradas.',
+      `${SEM_CNPJ}: nomes do Acompanhamento de Entradas que não estão no relatório de fornecedores (pessoas físicas, ou CNPJs que não foram consultados).`,
+      'O Acompanhamento de Entradas não mostra o CNPJ: o cruzamento é pelo nome. Quando o mesmo nome tem mais de um CNPJ, eles ficam numa linha só, com os valores somados e os CNPJs na “Observação do cruzamento”.',
+    ];
+    let r = rTotal + 2;
+    linhas.push(P.linhaXml(r++, [c(1, r - 1, 'Como ler', E.subtitulo)]));
+    for (const t of notas) linhas.push(P.linhaXml(r, [c(1, r++, t, E.normal)]));
+    P.adicionarAba(pasta, { nome: 'Resumo', cor: P.VERDE, semGrade: true, linhas, larguras: [2, 44, 14, 18, 13] });
+  }
+
+  const formatoReal = typeof Intl !== 'undefined' ? new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }) : null;
+  function dinheiro(v) {
+    return formatoReal ? formatoReal.format(v || 0) : `R$ ${(v || 0).toFixed(2)}`;
+  }
+
+  /** info: { data, arquivoFornecedores, arquivoEntradas }. Devolve os bytes do .xlsx. */
+  async function gerar(JSZip, cruz, info) {
+    const P = R.planilha;
+    if (!cruz.linhas.length && !cruz.semCnpj.length) throw new Error('não há movimentação para a planilha');
+    const pasta = P.novaPasta();
+    abaResumo(P, pasta, cruz, info);
+    abaTabela(P, pasta, { nome: 'Movimentação', tabela: 'Movimentacao', cor: P.VERDE, colunas: colunasDaPlanilha(cruz, P), dados: cruz.linhas, vazio: 'Nenhum fornecedor do relatório teve movimentação.' });
+    // A coluna CNPJ só entra se o Acompanhamento de Entradas mostrar algum.
+    const comCnpj = cruz.semCnpj.some((l) => l.cnpj);
+    const colunasSem = semRepetir(
+      [{ t: 'Fornecedor', v: (l) => l.nome, w: 46 }]
+        .concat(comCnpj ? [{ t: 'CNPJ', v: (l) => l.cnpj, w: 21, s: P.E.texto }] : [])
+        .concat([
+        { t: 'Valor contábil', v: (l) => l.valorContabil, w: 16, s: P.E.dinheiro },
+        { t: 'Tributos', v: tributosTexto, w: 16 },
+        ])
+        .concat(cruz.medidas.map((m) => ({ t: m.titulo, v: (l) => valorMedida(l, m), w: 16, s: P.E.dinheiro })))
+        .concat([{ t: 'Observação', v: (l) => l.nota, w: 70 }])
+    );
+    abaTabela(P, pasta, { nome: SEM_CNPJ.slice(0, 31), tabela: 'SemCnpj', colunas: colunasSem, dados: cruz.semCnpj, vazio: 'Todos os nomes do Acompanhamento de Entradas estão no relatório de fornecedores.' });
+    return P.empacotar(JSZip, pasta);
+  }
+
+  const nomeArquivo = (d) => `movimentacao_fornecedores_${N.hojeISO(d)}.xlsx`;
+
+  return { MEDIDAS, SEM_CNPJ, numero, lerEntradas, lerFornecedores, identificar, cruzar, gerar, nomeArquivo, dinheiro, chaveNome, chavePalavras };
+});

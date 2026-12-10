@@ -195,6 +195,17 @@ td .remover { white-space: nowrap; }
 .rel-grupo:disabled { opacity: .5; cursor: not-allowed; }
 .rel-grupo:focus-visible { outline: 3px solid color-mix(in srgb, var(--primaria) 45%, transparent); outline-offset: 2px; }
 
+/* Movimentação (movimentacao.html): dois quadros de envio lado a lado. */
+.zonas { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.zona.pronta { border-style: solid; border-color: var(--sim); }
+.arquivo-status { margin: 8px 0 0; font-size: .9rem; color: var(--suave); min-height: 1.4em; overflow-wrap: anywhere; }
+.arquivo-status[data-tipo="ok"] { color: var(--sim); font-weight: 600; }
+.arquivo-status[data-tipo="erro"] { color: var(--erro); }
+.erro-caixa.linhas { white-space: pre-line; }
+.atencao-texto { color: var(--atencao); font-weight: 600; }
+th.valor, td.valor { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+td.valor { min-width: 0; }
+
 /* Janela da Consulta Optantes (js/optantes.js). Altura fixa: o botão Consultar fica sempre no mesmo ponto da tela. */
 .janela-receita {
   width: min(860px, calc(100vw - 24px)); max-width: none; max-height: none; padding: 0;
