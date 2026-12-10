@@ -14,7 +14,7 @@
   /** Datas padrão (mês-dia), iguais às do banco. */
   const PADRAO = { simples: ['02-01', '04-01', '10-01'], receita: ['04-01', '10-01'] };
   /**
-   * Clique automático no Consultar da Verificação Semi-Manual (Administração), igual ao padrão do banco.
+   * Clique automático no Consultar da Verificação Automática (Administração), igual ao padrão do banco.
    * atraso em segundos; x e y em pixels na página da Receita dentro da janela (o meio do botão em telas de computador).
    */
   const PADRAO_CLIQUE = { ligado: true, atraso: 2, x: 117, y: 162 };

@@ -63,7 +63,7 @@
     porCnpj: new Map(), // cnpj → linhas da planilha com esse CNPJ
     porRaiz: new Map(), // raiz do CNPJ → CNPJs da mesma empresa (matriz primeiro)
     consultas: new Map(), // cnpj → resposta da consulta principal (Simples/SIMEI)
-    receita: new Map(), // raiz do CNPJ → resultado da Consulta Optantes (verificação semi-manual)
+    receita: new Map(), // raiz do CNPJ → resultado da Consulta Optantes (verificação automática)
     verificacao: { total: 0, indice: 0, rodando: false, atual: null, pulados: [] }, // a janela da Receita (optantes.js)
     clique: null, // clique automático no Consultar (Administração), quando o login terminar
     abertaEm: Date.now(),
@@ -365,7 +365,7 @@
     return lista;
   }
 
-  /** A 2ª tabela: as empresas que faltam e as que já foram resolvidas pela verificação semi-manual. */
+  /** A 2ª tabela: as empresas que faltam e as que já foram resolvidas pela verificação automática. */
   function atualizarReceita() {
     const x = estado.verificacao;
     const pronto = estado.executou && !estado.faseSimples;
@@ -384,7 +384,7 @@
     else t = 'Verificação concluída. A tabela de cima já está atualizada; é só baixar o relatório.';
     el.receitaStatus.textContent = t;
     el.receitaAbrir.disabled = rodando || !pend.size;
-    el.receitaAbrir.textContent = `${feitas || rodando ? 'Continuar' : 'Iniciar'} Verificação Semi-Manual${pend.size ? ` (${pend.size})` : ''}`;
+    el.receitaAbrir.textContent = `${feitas || rodando ? 'Continuar' : 'Iniciar'} Verificação Automática${pend.size ? ` (${pend.size})` : ''}`;
 
     const naVez = rodando && x.atual ? N.raizCnpj(x.atual) : '';
     const pulados = new Set(x.pulados.map(N.raizCnpj));
@@ -629,7 +629,7 @@
       if (estado.filtro && !total[estado.filtro]) estado.filtro = '';
       el.relTotal.textContent = `${itens.length} ${itens.length === 1 ? 'fornecedor' : 'fornecedores'} (um por CNPJ)`;
       el.relAviso.textContent = total.conferir
-        ? `${total.conferir} ainda ${total.conferir === 1 ? 'precisa' : 'precisam'} de conferência. As que estão sem resposta de IBS e CBS se resolvem na Verificação Semi-Manual abaixo.`
+        ? `${total.conferir} ainda ${total.conferir === 1 ? 'precisa' : 'precisam'} de conferência. As que estão sem resposta de IBS e CBS se resolvem na Verificação Automática abaixo.`
         : 'Todos os fornecedores estão classificados.';
       const opcoes = [{ id: '', nome: 'Todos', n: itens.length }].concat(R.GRUPOS.map((g) => ({ id: g.id, nome: g.nome, n: total[g.id] })));
       const focado = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.grupo : undefined;

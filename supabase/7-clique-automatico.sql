@@ -1,4 +1,4 @@
--- Consulta Simples · Clique automático no botão Consultar da Verificação Semi-Manual (configurado na Administração).
+-- Consulta Simples · Clique automático no botão Consultar da Verificação Automática (configurado na Administração).
 -- Rode no Supabase: SQL Editor > New query > cole tudo > Run. Pode rodar de novo sem problema.
 -- Sem estas colunas o clique automático funciona com o padrão (ligado, 2 s, ponto 117 × 162), mas o painel não salva.
 

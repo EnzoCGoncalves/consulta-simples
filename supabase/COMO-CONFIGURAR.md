@@ -35,7 +35,7 @@ Nas datas de vencimento do Simples e SIMEI (Administração), o site consulta de
 3. Para testar antes (inclusive no preview, e em qualquer dia): aba **Administração > Renovação automática > Renovar agora**.
 4. Em **Settings > Cron Jobs** da Vercel aparecem os horários e o histórico de cada chamada.
 
-IBS e CBS não são renovados sozinhos: a Consulta Optantes da Receita tem captcha e continua na Verificação Semi-Manual. As planilhas da Consulta em lote também não, porque não ficam salvas.
+IBS e CBS não são renovados sozinhos: a Consulta Optantes da Receita tem captcha e continua na Verificação Automática. As planilhas da Consulta em lote também não, porque não ficam salvas.
 
 ## 4. Teste
 

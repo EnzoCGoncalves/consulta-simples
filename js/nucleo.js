@@ -675,7 +675,7 @@
     return doRegime.length === 1 ? doRegime[0][3] : '';
   }
 
-  /** Texto da coluna de IBS ou CBS a partir da Consulta Optantes (verificação semi-manual). */
+  /** Texto da coluna de IBS ou CBS a partir da Consulta Optantes (verificação automática). */
   function colunaDaReceita(receita, regime) {
     const situacao = receita[regime.toLowerCase()];
     // "Não optante" é a situação de hoje; a opção para o próximo semestre fica só nos eventos futuros.

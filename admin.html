@@ -63,7 +63,7 @@
 
       <div class="bloco-renovacao">
         <h3>Renovação automática</h3>
-        <p class="dica">Só nas datas do campo Simples Nacional e SIMEI acima, o sistema consulta de novo, sozinho, o Simples Nacional e o SIMEI de todos os fornecedores da aba Fornecedores das empresas ativas, de hora em hora das 6h às 20h de Brasília, até acabar. Nos outros dias, não consulta nada. O cliente só entra e baixa o relatório. Ficam de fora o IBS e a CBS, porque a Consulta Optantes da Receita pede captcha (continuam na Verificação Semi-Manual), e as planilhas da Consulta em lote, que não ficam salvas.</p>
+        <p class="dica">Só nas datas do campo Simples Nacional e SIMEI acima, o sistema consulta de novo, sozinho, o Simples Nacional e o SIMEI de todos os fornecedores da aba Fornecedores das empresas ativas, de hora em hora das 6h às 20h de Brasília, até acabar. Nos outros dias, não consulta nada. O cliente só entra e baixa o relatório. Ficam de fora o IBS e a CBS, porque a Consulta Optantes da Receita pede captcha (são consultados na Verificação Automática das páginas de consulta, em que a pessoa resolve o captcha, se aparecer), e as planilhas da Consulta em lote, que não ficam salvas.</p>
         <p id="renovacaoProxima" class="dica"></p>
         <p id="renovacaoInfo" class="dica" aria-live="polite">Carregando…</p>
         <div class="acoes" style="margin-top:12px"><button id="renovarAgora" class="botao" type="button" disabled>Renovar agora</button></div>
@@ -72,7 +72,7 @@
     </section>
 
     <section class="cartao" aria-labelledby="tClique">
-      <h2 id="tClique">Clique automático na Verificação Semi-Manual</h2>
+      <h2 id="tClique">Verificação Automática: clique no Consultar</h2>
       <p class="dica" style="margin-top:0">Na janela da Consulta Optantes, o site clica sozinho no botão Consultar, no ponto abaixo, depois do atraso contado a partir de quando o CNPJ entra no formulário. O captcha continua com a pessoa: se aparecer, ela resolve. O clique só acontece se o ponto estiver em cima do botão Consultar, e não acontece se a pessoa mexer no formulário antes ou se a Receita tiver recusado a consulta anterior. Vale para todas as empresas.</p>
       <form id="formClique" class="form-linha" novalidate>
         <label class="campo campo-numero">Atraso (segundos)

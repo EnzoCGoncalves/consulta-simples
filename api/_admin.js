@@ -280,7 +280,7 @@ const ACOES = {
     return { simples: data.vencimentos_simples, receita: data.vencimentos_receita };
   },
 
-  /** Clique automático no Consultar da Verificação Semi-Manual. Vale para todas as empresas. */
+  /** Clique automático no Consultar da Verificação Automática. Vale para todas as empresas. */
   async salvarClique(sb, dados) {
     const linha = Object.assign({ id: 1 }, clique(dados), { atualizado_em: new Date().toISOString() });
     const { data, error } = await sb.from('configuracao').upsert(linha).select('clique_ligado, clique_atraso, clique_x, clique_y').single();

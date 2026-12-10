@@ -4,7 +4,7 @@
  * resultado venceu, e grava para cada empresa que tem o CNPJ na lista (consulta uma vez só por CNPJ).
  * Quem chama: a Vercel Cron, de hora em hora (vercel.json), que só trabalha nos dias das datas de vencimento
  * do Simples e SIMEI (Administração); e o botão "Renovar agora" da Administração, em qualquer dia.
- * IBS e CBS ficam de fora: a Consulta Optantes da Receita tem captcha e continua na Verificação Semi-Manual.
+ * IBS e CBS ficam de fora: a Consulta Optantes da Receita tem captcha e continua na Verificação Automática.
  * Fica separado de renovar.js para poder ser testado sem a Vercel e sem o Supabase.
  */
 'use strict';

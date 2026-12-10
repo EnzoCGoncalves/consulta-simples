@@ -1,5 +1,5 @@
 /*
- * Verificação semi-manual na Consulta Optantes da Receita, dentro do próprio site (sem extensão).
+ * Verificação automática na Consulta Optantes da Receita, dentro do próprio site (sem extensão).
  * A página da Receita abre numa janela do site pelo endereço /consultaoptantes (api/_receita.js repassa ao portal),
  * então o site pode colar o CNPJ e ler o resultado. Quem resolve o captcha é a pessoa: este arquivo nunca mexe nele.
  * Quem clica em Consultar (ou aperta Enter) é a pessoa ou, se estiver ligado, o clique automático abaixo.
