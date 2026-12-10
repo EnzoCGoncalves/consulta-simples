@@ -7,7 +7,7 @@
   'use strict';
 
   const cfg = window.CONFIG_SUPABASE || {};
-  const PAGINAS = ['index.html', 'fornecedores.html', 'downloads.html', 'admin.html'];
+  const PAGINAS = ['index.html', 'fornecedores.html', 'admin.html'];
 
   /** A chave secreta nunca pode ficar no site. */
   function chaveSecreta(chave) {

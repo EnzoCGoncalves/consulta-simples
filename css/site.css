@@ -221,37 +221,12 @@ td .remover { white-space: nowrap; }
 footer { padding: 0 0 32px; color: var(--suave); font-size: .85rem; }
 footer p { margin: 4px 0; }
 
-/* Página de downloads */
-.grade-downloads { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; }
-.recursos { margin: 8px 0 0; padding-left: 20px; color: var(--suave); font-size: .94rem; }
-a.botao { display: inline-flex; align-items: center; text-decoration: none; }
-.download { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 14px; }
-.download .versao { color: var(--suave); font-size: .92rem; }
-.passos { list-style: none; counter-reset: passo; margin: 0; padding: 0; display: grid; gap: 32px; }
-.passos > li { counter-increment: passo; position: relative; padding-left: 40px; }
-.passos > li::before {
-  content: counter(passo);
-  position: absolute; left: 0; top: 0;
-  display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
-  background: var(--primaria); color: var(--primaria-texto); font-size: .9rem; font-weight: 700;
-}
-.passos h3 { margin: 2px 0 6px; font-size: 1.02rem; }
-.passos p { margin: 6px 0 0; }
-.passos .aviso { margin-top: 12px; }
-.figura { margin: 12px 0 0; }
-.figura img {
-  display: block; width: 100%; max-width: 760px; height: auto;
-  border: 1px solid var(--borda); border-radius: 8px; background: #fff;
-}
-.copiar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+/* Caixa de texto para copiar (senha temporária) e botão pequeno (tabelas) */
 .endereco {
   padding: 8px 12px; border: 1px solid var(--borda); border-radius: 8px; background: var(--fundo);
   font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: .95rem; user-select: all;
 }
 .botao.pequeno { min-height: 38px; padding: 6px 14px; }
-.duvidas dt { margin-top: 14px; font-weight: 700; }
-.duvidas dt:first-child { margin-top: 0; }
-.duvidas dd { margin: 4px 0 0; color: var(--suave); }
 
 /* Login, sessão e administração */
 .carregando body { visibility: hidden; } /* a página só aparece depois de conferir o login */
