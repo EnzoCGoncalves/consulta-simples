@@ -305,6 +305,20 @@ function lerCorpo(req) {
   return corpo;
 }
 
+/** Endereço e chave secreta do Supabase, conferidos. Também usado por _renovar.js. */
+function conferirAmbiente(ambiente) {
+  const url = ambiente.SUPABASE_URL;
+  const chave = ambiente.SUPABASE_SECRET_KEY;
+  if (!url || !chave) throw new ErroAdmin('Falta configurar SUPABASE_URL e SUPABASE_SECRET_KEY na Vercel.', 500);
+  if (chavePublica(chave)) {
+    throw new ErroAdmin('SUPABASE_SECRET_KEY na Vercel está com a chave pública. Troque pela chave secreta (sb_secret_...) e faça Redeploy.', 500);
+  }
+  if (!/^https:\/\/[^\s/]+\/?$/i.test(url)) {
+    throw new ErroAdmin('SUPABASE_URL na Vercel está errada: use o endereço do projeto (https://xxxx.supabase.co).', 500);
+  }
+  return { url, chave };
+}
+
 function criarTratador({ criarCliente, ambiente = process.env }) {
   return async function tratar(req, res) {
     const responder = (status, corpo) => {
@@ -318,15 +332,7 @@ function criarTratador({ criarCliente, ambiente = process.env }) {
         res.setHeader('Allow', 'POST');
         throw new ErroAdmin('Use POST.', 405);
       }
-      const url = ambiente.SUPABASE_URL;
-      const chave = ambiente.SUPABASE_SECRET_KEY;
-      if (!url || !chave) throw new ErroAdmin('Falta configurar SUPABASE_URL e SUPABASE_SECRET_KEY na Vercel.', 500);
-      if (chavePublica(chave)) {
-        throw new ErroAdmin('SUPABASE_SECRET_KEY na Vercel está com a chave pública. Troque pela chave secreta (sb_secret_...) e faça Redeploy.', 500);
-      }
-      if (!/^https:\/\/[^\s/]+\/?$/i.test(url)) {
-        throw new ErroAdmin('SUPABASE_URL na Vercel está errada: use o endereço do projeto (https://xxxx.supabase.co).', 500);
-      }
+      const { url, chave } = conferirAmbiente(ambiente);
       const m = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization || '');
       if (!m) throw new ErroAdmin('Entre no sistema de novo.', 401);
       const sb = criarCliente(url, chave);
@@ -342,4 +348,4 @@ function criarTratador({ criarCliente, ambiente = process.env }) {
   };
 }
 
-module.exports = { criarTratador, gerarSenha, cnpj, datasMesDia, dataAcesso, ErroAdmin };
+module.exports = { criarTratador, gerarSenha, cnpj, datasMesDia, dataAcesso, ErroAdmin, conferirAmbiente, conferirAdmin };

@@ -51,7 +51,7 @@
 
     <section class="cartao" aria-labelledby="tVencimentos">
       <h2 id="tVencimentos">Vencimento dos resultados salvos</h2>
-      <p class="dica" style="margin-top:0">Cada empresa guarda os resultados que consultou. Um resultado vale até a próxima destas datas depois do dia da consulta; depois disso, o CNPJ precisa ser consultado de novo. Vale para todas as empresas. Use dia/mês, separados por vírgula.</p>
+      <p class="dica" style="margin-top:0">Cada empresa guarda os resultados que consultou. Um resultado vale até a próxima destas datas depois do dia da consulta; depois disso, é consultado de novo (veja a renovação automática abaixo). Vale para todas as empresas. Use dia/mês, separados por vírgula.</p>
       <form id="formVencimentos" class="form-linha" novalidate>
         <label class="campo">Simples Nacional e SIMEI
           <input id="vencSimples" type="text" maxlength="120" autocomplete="off" spellcheck="false" placeholder="01/02, 01/04, 01/10"></label>
@@ -61,6 +61,15 @@
       </form>
       <p id="vencProximo" class="dica"></p>
       <div id="avisoVencimentos" role="status" hidden></div>
+
+      <div class="bloco-renovacao">
+        <h3>Renovação automática</h3>
+        <p class="dica">Só nas datas do campo Simples Nacional e SIMEI acima, o sistema consulta de novo, sozinho, o Simples Nacional e o SIMEI de todos os fornecedores da aba Fornecedores das empresas ativas, de hora em hora das 6h às 20h de Brasília, até acabar. Nos outros dias, não consulta nada. O cliente só entra e baixa o relatório. Ficam de fora o IBS e a CBS, porque a Consulta Optantes da Receita pede captcha (continuam na Verificação Semi-Manual), e as planilhas da Consulta em lote, que não ficam salvas.</p>
+        <p id="renovacaoProxima" class="dica"></p>
+        <p id="renovacaoInfo" class="dica" aria-live="polite">Carregando…</p>
+        <div class="acoes" style="margin-top:12px"><button id="renovarAgora" class="botao" type="button" disabled>Renovar agora</button></div>
+        <div id="avisoRenovacao" role="status" hidden></div>
+      </div>
     </section>
   </main>
 

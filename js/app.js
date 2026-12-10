@@ -257,6 +257,12 @@
         const s = estado.base.lerConsulta(c);
         if (s && !estado.consultas.has(c)) estado.consultas.set(c, s);
       }
+      // Simples renovado (pela renovação automática, por exemplo) depois do resultado da Receita e diferente dele:
+      // vale o mais novo, e a empresa volta para a verificação na Receita se precisar.
+      for (const raiz of raizes) {
+        const r = estado.receita.get(raiz);
+        if (r && !daSessao(r) && semConfirmacao(raiz, r)) estado.receita.delete(raiz);
+      }
     }
   }
 
@@ -410,9 +416,17 @@
 
   /** Consultado na Receita depois que esta página abriu. */
   const daSessao = (r) => r.em >= estado.abertaEm;
-  /** Resultado antigo da Receita que a consulta de agora não confirma (saiu do Simples, falhou ou não foi encontrada). */
-  const semConfirmacao = (raiz) =>
-    (estado.porRaiz.get(raiz) || []).some((c) => estado.consultas.has(c) && !N.optanteHoje(estado.consultas.get(c)));
+  /**
+   * Uma consulta do Simples MAIS NOVA que o resultado `r` da Receita não o confirma: falhou, não achou a empresa ou
+   * diz outra coisa sobre o Simples ou o SIMEI (saiu ou entrou). Aí vale a mais nova. No mesmo dia, vale a Receita.
+   */
+  const semConfirmacao = (raiz, r) =>
+    (estado.porRaiz.get(raiz) || []).some((c) => {
+      const s = estado.consultas.get(c);
+      if (!s || !(s.consultadoEm > B.diaISO(r.em))) return false;
+      const atual = N.montarResultado(s);
+      return atual.tipo !== 'ok' || atual.optanteSimples !== /^optante/i.test(r.simples) || atual.mei !== /^enquadrad/i.test(r.simei);
+    });
 
   function receberDaExtensao(lista) {
     let novas = 0; // verificadas na Receita agora (para o registro de uso)
@@ -422,7 +436,7 @@
       const raiz = N.raizCnpj(r.cnpj);
       if (!estado.porRaiz.has(raiz) || !estado.base) continue; // a extensão manda tudo de novo quando a planilha muda
       // Resultado de antes desta página: só se ainda não venceu e se a consulta de agora não o contradiz.
-      if (!daSessao(r) && (forcar() || !estado.base.receitaVale(r) || semConfirmacao(raiz))) continue;
+      if (!daSessao(r) && (forcar() || !estado.base.receitaVale(r) || semConfirmacao(raiz, r))) continue;
       const atual = estado.receita.get(raiz);
       if (atual && atual.em >= r.em) continue;
       estado.receita.set(raiz, r);
@@ -773,7 +787,7 @@
       feitos++;
       const raiz = N.raizCnpj(cnpj);
       const antiga = estado.receita.get(raiz);
-      if (antiga && !daSessao(antiga) && semConfirmacao(raiz)) {
+      if (antiga && !daSessao(antiga) && semConfirmacao(raiz, antiga)) {
         estado.receita.delete(raiz); // volta para a verificação na Receita
         atualizarLinhasDaEmpresa(raiz);
       }

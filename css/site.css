@@ -310,6 +310,8 @@ a.botao { display: inline-flex; align-items: center; text-decoration: none; }
 .registros .tabela-rolagem { margin-top: 8px; }
 .aviso-acesso { margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; background: var(--atencao-fundo); color: var(--atencao); font-size: .94rem; font-weight: 600; }
 .acoes-linha { display: flex; flex-wrap: wrap; gap: 6px; }
+.bloco-renovacao { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--borda); }
+.bloco-renovacao h3 { margin: 0; font-size: 1rem; }
 .mais { margin-top: 16px; font-size: .94rem; }
 .mais summary { cursor: pointer; width: max-content; max-width: 100%; color: var(--suave); }
 

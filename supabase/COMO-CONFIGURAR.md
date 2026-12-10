@@ -10,7 +10,7 @@ Esta pasta não vai para o site (está no `.vercelignore`).
 4. **SQL Editor > New query**: cole o conteúdo de `1-tabelas.sql` e clique em **Run**.
 5. **Authentication > Users > Add user > Create new user**: o seu e-mail e uma senha forte, com **Auto Confirm User** marcado.
 6. **SQL Editor**: cole `2-administrador.sql`, troque `COLOQUE-O-SEU-EMAIL-AQUI` pelo e-mail do passo 5 e clique em **Run**.
-7. **SQL Editor**: rode `3-permissoes.sql`, depois `4-fase2.sql` (lista de fornecedores, resultados salvos e datas de vencimento) e depois `5-fase3.sql` (data de "acesso até" e registro de uso). Cada um, uma vez só.
+7. **SQL Editor**: rode `3-permissoes.sql`, depois `4-fase2.sql` (lista de fornecedores, resultados salvos e datas de vencimento), `5-fase3.sql` (data de "acesso até" e registro de uso) e `6-renovacao.sql` (registro da renovação automática). Cada um, uma vez só.
 
 ## 2. Chaves
 
@@ -25,6 +25,17 @@ Em **Project Settings**, pegue:
 ## 3. Vercel
 
 Em **Settings > Environment Variables**, crie `SUPABASE_URL` e `SUPABASE_SECRET_KEY` (Production e Preview). Depois faça um novo deploy.
+
+### Renovação automática
+
+Nas datas de vencimento do Simples e SIMEI (Administração), o site consulta de novo, sozinho, o Simples Nacional e o SIMEI de todos os fornecedores (aba Fornecedores) das empresas ativas. Nos outros dias, não consulta nada. Quem chama é a **Vercel Cron** (arquivo `vercel.json`): `/api/renovar` de hora em hora, das 6h às 20h de Brasília (no plano gratuito, cada horário pode atrasar até 1 hora). Fora das datas, a chamada só lê as datas e para. Cada rodada dura até 5 minutos; o que não couber fica para a rodada seguinte do mesmo dia. Quem falhar é tentado até 3 vezes no dia; depois fica pendente (o cliente ainda pode consultar na aba Fornecedores).
+
+1. Em **Settings > Environment Variables**, crie `CRON_SECRET` (Production) com um texto aleatório de pelo menos 32 letras e números (gere num gerenciador de senhas). A Vercel manda esse valor a cada chamada; sem ele, `/api/renovar` recusa.
+2. Faça um novo deploy. A Cron **só roda no site publicado** (Production), nunca no preview.
+3. Para testar antes (inclusive no preview, e em qualquer dia): aba **Administração > Renovação automática > Renovar agora**.
+4. Em **Settings > Cron Jobs** da Vercel aparecem os horários e o histórico de cada chamada.
+
+IBS e CBS não são renovados sozinhos: a Consulta Optantes da Receita tem captcha e continua na Verificação Semi-Manual. As planilhas da Consulta em lote também não, porque não ficam salvas.
 
 ## 4. Teste
 

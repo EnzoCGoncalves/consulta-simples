@@ -24,6 +24,10 @@
     vencReceita: $('vencReceita'),
     vencProximo: $('vencProximo'),
     avisoVencimentos: $('avisoVencimentos'),
+    renovacaoProxima: $('renovacaoProxima'),
+    renovacaoInfo: $('renovacaoInfo'),
+    renovarAgora: $('renovarAgora'),
+    avisoRenovacao: $('avisoRenovacao'),
   };
   const B = window.Base;
 
@@ -76,7 +80,8 @@
     alvo.hidden = !texto;
   }
 
-  async function chamar(acao, dados) {
+  /** POST com o login do administrador numa rota da Vercel. Devolve o JSON; erro com a mensagem do servidor. */
+  async function pedir(rota, corpoPedido) {
     const { data } = await S.obterCliente().auth.getSession();
     const token = data && data.session && data.session.access_token;
     if (!token) {
@@ -85,10 +90,10 @@
     }
     let resposta;
     try {
-      resposta = await fetch('/api/admin', {
+      resposta = await fetch(rota, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify(Object.assign({ acao }, dados)),
+        body: JSON.stringify(corpoPedido),
       });
     } catch (e) {
       throw new Error('Não deu para falar com o servidor. Confira a internet e tente de novo.');
@@ -102,6 +107,8 @@
     if (!resposta.ok) throw new Error((corpo && corpo.erro) || `O servidor respondeu com erro ${resposta.status}.`);
     return corpo;
   }
+
+  const chamar = (acao, dados) => pedir('/api/admin', Object.assign({ acao }, dados));
 
   /** Roda uma ação de uma empresa. Sucesso: recarrega a lista. Erro: mostra no quadro e deixa o que foi digitado. */
   async function agir(empresa, botao, aviso, acao) {
@@ -515,6 +522,7 @@
     el.vencReceita.value = B.formatarDatas(datas.receita);
     botao.disabled = false;
     previaVencimentos();
+    mostrarProximaRenovacao(datas.simples);
   }
 
   el.formVencimentos.addEventListener('input', () => {
@@ -543,6 +551,7 @@
       el.vencSimples.value = B.formatarDatas(r.simples);
       el.vencReceita.value = B.formatarDatas(r.receita);
       previaVencimentos();
+      mostrarProximaRenovacao(r.simples);
       caixa(el.avisoVencimentos, 'ok', 'Datas salvas. Valem para todas as empresas, inclusive para os resultados que já estão salvos.');
     } catch (e) {
       caixa(el.avisoVencimentos, 'erro', e.message);
@@ -550,10 +559,78 @@
     botao.disabled = false;
   });
 
+  // ------------------------------------------------------------ renovação automática (api/renovar.js)
+
+  /** Dia da próxima renovação automática, pelas datas salvas do Simples e SIMEI (mesma regra de api/_renovar.js). */
+  function mostrarProximaRenovacao(datas) {
+    const dia = hoje();
+    if (!B.datasValidas(datas)) return;
+    if (datas.includes(dia.slice(5))) el.renovacaoProxima.textContent = 'Hoje é dia de renovação automática.';
+    else el.renovacaoProxima.textContent = `Próxima renovação automática: ${B.paraBR(B.proximoVencimento(dia, datas))}.`;
+  }
+
+  /** Resumo de uma rodada, do registro (tabela renovacao) ou da resposta do Renovar agora. */
+  function descreverRenovacao(r) {
+    if (r.erro) return `parou com erro (${r.erro})`;
+    if (!r.pendentes) return 'nada vencido, todos os fornecedores das empresas ativas estão com resultado valendo';
+    const partes = [];
+    if (r.renovados) partes.push(plural(r.renovados, 'fornecedor renovado', 'fornecedores renovados'));
+    if (r.falhas) partes.push(`${milhar(r.falhas)} sem resultado nesta rodada`);
+    if (r.adiados) partes.push(`${milhar(r.adiados)} sem resultado em 3 tentativas hoje (ficam pendentes)`);
+    if (r.faltam) partes.push(`${milhar(r.faltam)} ficaram para a próxima rodada`);
+    return partes.join(' · ') || 'nada a fazer';
+  }
+
+  async function carregarRenovacoes() {
+    let r;
+    try {
+      r = await S.obterCliente()
+        .from('renovacao')
+        .select('origem, inicio, fim, pendentes, renovados, falhas, adiados, faltam, erro')
+        .order('inicio', { ascending: false })
+        .limit(40);
+    } catch (e) {
+      r = { error: e };
+    }
+    el.renovarAgora.disabled = false;
+    if (r.error) {
+      const semTabela = r.error.code === '42P01' || r.error.code === 'PGRST205';
+      el.renovacaoInfo.textContent = semTabela
+        ? 'Rode supabase/6-renovacao.sql no Supabase para ver aqui quando a renovação rodou.'
+        : 'Não deu para ler o registro das renovações.';
+      return;
+    }
+    const ultima = r.data[0];
+    if (!ultima) {
+      el.renovacaoInfo.textContent = 'Ainda não rodou. No site publicado, roda sozinha na próxima data; para testar agora, clique em Renovar agora.';
+      return;
+    }
+    const quando = (x) => `${dataHora(x.inicio)}${x.origem === 'manual' ? ' (Renovar agora)' : ''}`;
+    const frases = [];
+    if (!ultima.fim && Date.now() - Date.parse(ultima.inicio) < 6 * 60 * 1000) frases.push(`Rodando agora, desde ${dataHora(ultima.inicio)}.`);
+    else frases.push(`Última rodada: ${quando(ultima)} — ${ultima.fim ? descreverRenovacao(ultima) : 'não terminou (passou do tempo)'}.`);
+    const comRenovados = r.data.find((x) => x.renovados > 0);
+    if (comRenovados && comRenovados !== ultima) frases.push(`Última com renovações: ${quando(comRenovados)} — ${descreverRenovacao(comRenovados)}.`);
+    el.renovacaoInfo.textContent = frases.join(' ');
+  }
+
+  el.renovarAgora.addEventListener('click', async () => {
+    el.renovarAgora.disabled = true;
+    caixa(el.avisoRenovacao, '', '');
+    el.renovacaoInfo.textContent = 'Renovando… pode levar até 5 minutos. Pode continuar usando o painel enquanto isso.';
+    try {
+      const r = await pedir('/api/renovar', {});
+      caixa(el.avisoRenovacao, 'ok', `Renovação concluída: ${descreverRenovacao(r)}.`);
+    } catch (e) {
+      caixa(el.avisoRenovacao, 'erro', e.message);
+    }
+    await carregarRenovacoes();
+  });
+
   (async function iniciar() {
     const r = await S.pronto;
     if (!r) return; // foi para o login
     estado.eu = r.perfil;
-    await Promise.all([carregar(), carregarVencimentos()]);
+    await Promise.all([carregar(), carregarVencimentos(), carregarRenovacoes()]);
   })();
 })();
