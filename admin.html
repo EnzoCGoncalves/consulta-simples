@@ -71,6 +71,23 @@
         <div id="avisoRenovacao" role="status" hidden></div>
       </div>
     </section>
+
+    <section class="cartao" aria-labelledby="tClique">
+      <h2 id="tClique">Clique automático na Verificação Semi-Manual</h2>
+      <p class="dica" style="margin-top:0">Na janela da Consulta Optantes, o site clica sozinho no botão Consultar, no ponto abaixo, depois do atraso contado a partir de quando o CNPJ entra no formulário. O captcha continua com a pessoa: se aparecer, ela resolve. O clique só acontece se o ponto estiver em cima do botão Consultar, e não acontece se a pessoa mexer no formulário antes ou se a Receita tiver recusado a consulta anterior. Vale para todas as empresas.</p>
+      <form id="formClique" class="form-linha" novalidate>
+        <label class="campo campo-numero">Atraso (segundos)
+          <input id="cliqueAtraso" type="number" min="1" max="30" step="0.1" inputmode="decimal" required></label>
+        <label class="campo campo-numero">Posição X (px)
+          <input id="cliqueX" type="number" min="0" max="2000" step="1" inputmode="numeric" required></label>
+        <label class="campo campo-numero">Posição Y (px)
+          <input id="cliqueY" type="number" min="0" max="2000" step="1" inputmode="numeric" required></label>
+        <label class="opcao-ibs campo-marcar"><input id="cliqueLigado" type="checkbox"><span><b>Clique automático ligado</b></span></label>
+        <button class="botao principal" type="submit" disabled>Salvar clique</button>
+      </form>
+      <p class="dica">X e Y contam do canto de cima à esquerda da página da Receita, dentro da janela. O padrão, 117 × 162, é o meio do botão Consultar em telas de computador. Durante a contagem aparece uma mira vermelha no ponto do clique, para conferir.</p>
+      <div id="avisoClique" role="status" hidden></div>
+    </section>
   </main>
 
   <dialog id="dialogoSenha" class="dialogo" aria-labelledby="tSenha">

@@ -13,6 +13,12 @@
 
   /** Datas padrão (mês-dia), iguais às do banco. */
   const PADRAO = { simples: ['02-01', '04-01', '10-01'], receita: ['04-01', '10-01'] };
+  /**
+   * Clique automático no Consultar da Verificação Semi-Manual (Administração), igual ao padrão do banco.
+   * atraso em segundos; x e y em pixels na página da Receita dentro da janela (o meio do botão em telas de computador).
+   */
+  const PADRAO_CLIQUE = { ligado: true, atraso: 2, x: 117, y: 162 };
+  const LIMITES_CLIQUE = { atraso: [1, 30], x: [0, 2000], y: [0, 2000] };
   const DIAS_NO_MES = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]; // 29/02 não: não existe todo ano
 
   const doisDigitos = (n) => String(n).padStart(2, '0');
@@ -79,6 +85,27 @@
 
   /** AAAA-MM-DD → DD/MM/AAAA */
   const paraBR = (iso) => (/^\d{4}-\d{2}-\d{2}$/.test(iso || '') ? `${iso.slice(8)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '');
+
+  /** Configuração do clique conferida, ou null se algum valor estiver fora dos limites. */
+  function cliqueValido(c) {
+    if (!c || typeof c.ligado !== 'boolean') return null;
+    const num = (v) => (v == null || (typeof v === 'string' && !v.trim()) ? NaN : Number(v)); // vazio não vira 0
+    const s = { ligado: c.ligado, atraso: Math.round(num(c.atraso) * 10) / 10, x: num(c.x), y: num(c.y) };
+    const dentro = (k) => Number.isFinite(s[k]) && s[k] >= LIMITES_CLIQUE[k][0] && s[k] <= LIMITES_CLIQUE[k][1];
+    return dentro('atraso') && dentro('x') && dentro('y') && Number.isInteger(s.x) && Number.isInteger(s.y) ? s : null;
+  }
+
+  /** Lê o clique automático do banco. Sem as colunas (7-clique-automatico.sql) ou sem conexão, vale o padrão. */
+  async function lerClique(sb) {
+    try {
+      const { data, error } = await sb.from('configuracao').select('clique_ligado, clique_atraso, clique_x, clique_y').eq('id', 1).maybeSingle();
+      const c = !error && data && cliqueValido({ ligado: data.clique_ligado, atraso: data.clique_atraso, x: data.clique_x, y: data.clique_y });
+      if (c) return { clique: c, doBanco: true };
+    } catch (e) {
+      // sem o banco, vale o padrão
+    }
+    return { clique: Object.assign({}, PADRAO_CLIQUE), doBanco: false };
+  }
 
   /**
    * Abre a base da empresa: lê as datas de vencimento e devolve as funções de leitura e gravação.
@@ -314,5 +341,19 @@
     };
   }
 
-  return { PADRAO, diaISO, datasValidas, proximoVencimento, ultimoVencimento, lerDatas, formatarDatas, paraBR, abrir };
+  return {
+    PADRAO,
+    PADRAO_CLIQUE,
+    LIMITES_CLIQUE,
+    diaISO,
+    datasValidas,
+    proximoVencimento,
+    ultimoVencimento,
+    lerDatas,
+    formatarDatas,
+    paraBR,
+    cliqueValido,
+    lerClique,
+    abrir,
+  };
 });

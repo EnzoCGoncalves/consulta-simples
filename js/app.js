@@ -65,6 +65,7 @@
     consultas: new Map(), // cnpj → resposta da consulta principal (Simples/SIMEI)
     receita: new Map(), // raiz do CNPJ → resultado da Consulta Optantes (verificação semi-manual)
     verificacao: { total: 0, indice: 0, rodando: false, atual: null, pulados: [] }, // a janela da Receita (optantes.js)
+    clique: null, // clique automático no Consultar (Administração), quando o login terminar
     abertaEm: Date.now(),
     rodando: false,
     faseSimples: false, // true enquanto a consulta principal está em andamento
@@ -87,6 +88,7 @@
     if (!r) return null;
     estado.perfil = r.perfil;
     estado.empresa = r.perfil.empresa;
+    B.lerClique(window.Sessao.obterCliente()).then((c) => (estado.clique = c.clique));
     estado.base = await B.abrir({
       sb: window.Sessao.obterCliente(),
       empresaId: r.perfil.empresa.id,
@@ -338,6 +340,7 @@
   // ------------------------------------------------------------ Consulta Optantes (janela da Receita no site)
 
   const janelaReceita = window.ConsultaOptantes.criar({
+    obterClique: () => estado.clique,
     aoResultado: (r) => receberDaReceita([r]),
     aoMudar: (s) => {
       estado.verificacao = s;

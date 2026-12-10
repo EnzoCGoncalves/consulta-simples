@@ -101,6 +101,27 @@ function datasMesDia(valor, campo) {
   return [...new Set(lista)].sort();
 }
 
+/** Número entre min e max (aceita vírgula). `casas`: 0 = inteiro; 1 = uma casa decimal. */
+function numeroEntre(valor, min, max, casas, campo) {
+  const n = typeof valor === 'number' ? valor : typeof valor === 'string' && valor.trim() ? Number(valor.trim().replace(',', '.')) : NaN;
+  const fator = 10 ** casas;
+  if (!Number.isFinite(n) || n < min || n > max || Math.abs(Math.round(n * fator) - n * fator) > 1e-9) {
+    throw new ErroAdmin(`${campo}: use ${casas ? `um número com até ${casas} casa decimal` : 'um número inteiro'} de ${min} a ${max}.`);
+  }
+  return Math.round(n * fator) / fator;
+}
+
+/** Clique automático no Consultar (mesmos limites de js/base.js e de 7-clique-automatico.sql). */
+function clique(dados) {
+  if (typeof dados.ligado !== 'boolean') throw new ErroAdmin('Clique automático: ligado ou desligado inválido.');
+  return {
+    clique_ligado: dados.ligado,
+    clique_atraso: numeroEntre(dados.atraso, 1, 30, 1, 'Atraso'),
+    clique_x: numeroEntre(dados.x, 0, 2000, 0, 'Posição X'),
+    clique_y: numeroEntre(dados.y, 0, 2000, 0, 'Posição Y'),
+  };
+}
+
 // ------------------------------------------------------------ erros do Supabase
 
 function erroBanco(e, duplicado) {
@@ -259,6 +280,19 @@ const ACOES = {
     return { simples: data.vencimentos_simples, receita: data.vencimentos_receita };
   },
 
+  /** Clique automático no Consultar da Verificação Semi-Manual. Vale para todas as empresas. */
+  async salvarClique(sb, dados) {
+    const linha = Object.assign({ id: 1 }, clique(dados), { atualizado_em: new Date().toISOString() });
+    const { data, error } = await sb.from('configuracao').upsert(linha).select('clique_ligado, clique_atraso, clique_x, clique_y').single();
+    if (error) {
+      if (error.code === '42703' || error.code === 'PGRST204') {
+        throw new ErroAdmin('Faltam as colunas do clique automático. Rode supabase/7-clique-automatico.sql no SQL Editor do Supabase.', 502);
+      }
+      throw erroBanco(error);
+    }
+    return { ligado: data.clique_ligado, atraso: Number(data.clique_atraso), x: data.clique_x, y: data.clique_y };
+  },
+
   async removerUsuario(sb, dados, admin) {
     const id = uuid(dados.usuarioId, 'Usuário');
     if (id === admin.id) throw new ErroAdmin('Você não pode remover o próprio usuário.');
@@ -348,4 +382,4 @@ function criarTratador({ criarCliente, ambiente = process.env }) {
   };
 }
 
-module.exports = { criarTratador, gerarSenha, cnpj, datasMesDia, dataAcesso, ErroAdmin, conferirAmbiente, conferirAdmin };
+module.exports = { criarTratador, gerarSenha, cnpj, datasMesDia, dataAcesso, clique, ErroAdmin, conferirAmbiente, conferirAdmin };

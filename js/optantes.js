@@ -1,11 +1,17 @@
 /*
  * Verificação semi-manual na Consulta Optantes da Receita, dentro do próprio site (sem extensão).
  * A página da Receita abre numa janela do site pelo endereço /consultaoptantes (api/_receita.js repassa ao portal),
- * então o site pode colar o CNPJ e ler o resultado. Quem clica em Consultar (ou aperta Enter) e resolve o captcha
- * é a pessoa: este arquivo nunca clica em Consultar nem mexe no captcha.
+ * então o site pode colar o CNPJ e ler o resultado. Quem resolve o captcha é a pessoa: este arquivo nunca mexe nele.
+ * Quem clica em Consultar (ou aperta Enter) é a pessoa ou, se estiver ligado, o clique automático abaixo.
  *
- * Uso: const v = ConsultaOptantes.criar({ aoResultado(r), aoMudar(situacao) }); v.iniciar([cnpj, ...]).
+ * Clique automático (configurado na Administração): depois do atraso, o site clica em Consultar no ponto configurado,
+ * como um clique de mouse. Só clica se o ponto estiver em cima do botão Consultar (nunca no captcha), e não clica se a
+ * pessoa mexer no formulário antes, se a Receita recusou a tentativa anterior ou se já clicou 2 vezes no mesmo CNPJ.
+ * O captcha, se aparecer, continua com a pessoa.
+ *
+ * Uso: const v = ConsultaOptantes.criar({ aoResultado(r), aoMudar(situacao), obterClique() }); v.iniciar([cnpj, ...]).
  * aoResultado recebe { cnpj, em, nome, simples, simei, ibs, cbs, eventos... } (o formato de N.validarReceita).
+ * obterClique devolve { ligado, atraso (s), x, y } (js/base.js) ou null (sem clique automático).
  */
 (function () {
   'use strict';
@@ -15,6 +21,8 @@
   const CNPJ = /^[0-9A-Z]{12}\d{2}$/;
   const ERROS = '.validation-summary-errors, .field-validation-error, .alert-danger, .alert-warning';
   const TENTATIVAS = 3;
+  const CLIQUES_POR_CNPJ = 2;
+  const APERTO_MS = 100; // entre apertar e soltar o botão do mouse
   const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
   const formatar = (c) => `${c.slice(0, 2)}.${c.slice(2, 5)}.${c.slice(5, 8)}/${c.slice(8, 12)}-${c.slice(12)}`;
 
@@ -27,8 +35,26 @@
     return c.textContent;
   }
 
-  function criar({ aoResultado, aoMudar }) {
-    const e = { fila: [], indice: 0, rodando: false, pulados: [], falhas: 0, enviado: '' };
+  /** O captcha da Receita já se ligou ao botão? Antes disso, o clique mandaria o formulário sem ele. */
+  const captchaPronto = (janela, botao) => !!(janela.hcaptcha && botao.hasAttribute('data-hcaptcha-widget-id'));
+
+  /** Um clique de mouse no ponto (x, y): aperta, espera um instante e solta, no elemento que está ali. */
+  async function clicar(janela, alvo, x, y, vale) {
+    const comum = { bubbles: true, cancelable: true, composed: true, view: janela, clientX: x, clientY: y, button: 0, detail: 1 };
+    const ponteiro = { pointerId: 1, pointerType: 'mouse', isPrimary: true };
+    const Ponteiro = janela.PointerEvent || janela.MouseEvent;
+    const Mouse = janela.MouseEvent;
+    alvo.dispatchEvent(new Ponteiro('pointerdown', Object.assign({}, comum, ponteiro, { buttons: 1 })));
+    alvo.dispatchEvent(new Mouse('mousedown', Object.assign({}, comum, { buttons: 1 })));
+    await dormir(APERTO_MS);
+    if (!vale()) return;
+    alvo.dispatchEvent(new Ponteiro('pointerup', Object.assign({}, comum, ponteiro, { buttons: 0 })));
+    alvo.dispatchEvent(new Mouse('mouseup', Object.assign({}, comum, { buttons: 0 })));
+    alvo.dispatchEvent(new Mouse('click', Object.assign({}, comum, { buttons: 0 })));
+  }
+
+  function criar({ aoResultado, aoMudar, obterClique }) {
+    const e = { fila: [], indice: 0, rodando: false, pulados: [], falhas: 0, enviado: '', automaticos: 0 };
     let geracao = 0; // cada página que abre na janela ganha um número: o que ficou de uma página anterior para
     const ui = {};
 
@@ -62,7 +88,14 @@
       const quadro = document.createElement('iframe');
       quadro.title = 'Consulta Optantes da Receita Federal';
       quadro.setAttribute('autofocus', '');
-      janela.append(cab, quadro);
+      const mira = document.createElement('div'); // onde o clique automático vai acontecer (não pega cliques)
+      mira.className = 'janela-mira';
+      mira.hidden = true;
+      mira.setAttribute('aria-hidden', 'true');
+      const area = document.createElement('div');
+      area.className = 'janela-quadro';
+      area.append(quadro, mira);
+      janela.append(cab, area);
       document.body.append(janela);
 
       quadro.addEventListener('load', () => aoCarregar().catch((x) => mostrar(`Erro inesperado: ${(x && x.message) || x}`, 'erro')));
@@ -75,7 +108,15 @@
       fechar.addEventListener('click', () => janela.close());
       janela.addEventListener('close', parar); // também pelo Esc
       acao.addEventListener('click', () => ui.aoAcao && ui.aoAcao());
-      Object.assign(ui, { janela, status, acao, pular, quadro });
+      Object.assign(ui, { janela, status, acao, pular, quadro, mira });
+    }
+
+    /** Mostra a mira no ponto (x, y) da página da Receita; sem argumentos, esconde. */
+    function marcar(x, y) {
+      ui.mira.hidden = x == null;
+      if (x == null) return;
+      ui.mira.style.left = `${x}px`;
+      ui.mira.style.top = `${y}px`;
     }
 
     /** Texto de cima da janela. `tipo`: ok | info | erro. `botao`: { texto, acao } extra ao lado. */
@@ -103,6 +144,7 @@
       geracao++;
       e.indice++;
       e.falhas = 0;
+      e.automaticos = 0;
       if (e.indice >= e.fila.length) {
         concluir();
         return;
@@ -121,8 +163,55 @@
     function parar() {
       geracao++;
       e.rodando = false;
-      if (ui.quadro) ui.quadro.src = 'about:blank';
+      if (ui.quadro) {
+        marcar();
+        ui.quadro.src = 'about:blank';
+      }
       avisar();
+    }
+
+    /**
+     * Conta o atraso e clica em Consultar no ponto configurado. Para se a página mudar, se a pessoa mexer no
+     * formulário (clique ou tecla de verdade) ou se a janela fechar. O captcha fica com a pessoa.
+     */
+    async function cliqueAutomatico(g, doc, botao, cfg, posicao, cnpj) {
+      const janela = doc.defaultView;
+      let assumiu = false;
+      const daPessoa = (ev) => {
+        if (ev.isTrusted) assumiu = true;
+      };
+      doc.addEventListener('pointerdown', daPessoa, true);
+      doc.addEventListener('keydown', daPessoa, true);
+      const vale = () => g === geracao && e.rodando && !assumiu;
+      const manual = `${posicao}: CNPJ ${formatar(cnpj)}. Clique em Consultar ou aperte Enter.`;
+
+      marcar(cfg.x, cfg.y);
+      try {
+        const fim = Date.now() + cfg.atraso * 1000;
+        let mostrado = -1;
+        while (vale() && Date.now() < fim) {
+          const falta = Math.ceil((fim - Date.now()) / 1000);
+          if (falta !== mostrado) {
+            mostrado = falta;
+            mostrar(`${posicao}: CNPJ ${formatar(cnpj)}. Clique automático em ${falta} s.`, 'ok');
+          }
+          await dormir(Math.min(100, Math.max(0, fim - Date.now())));
+        }
+        for (let i = 0; i < 50 && vale() && !captchaPronto(janela, botao); i++) await dormir(200);
+      } finally {
+        if (g === geracao) marcar();
+      }
+      if (g !== geracao || !e.rodando) return;
+      if (assumiu) return mostrar(manual, 'ok');
+      if (!captchaPronto(janela, botao)) return mostrar(`${posicao}: o captcha da Receita não carregou. Clique em Consultar você mesmo.`, 'erro');
+      const alvo = doc.elementFromPoint(cfg.x, cfg.y);
+      if (!alvo || !botao.contains(alvo)) {
+        return mostrar(`${posicao}: o ponto do clique automático (${cfg.x} × ${cfg.y}) não está no botão Consultar. Clique você e ajuste o ponto na Administração.`, 'erro');
+      }
+      e.automaticos++;
+      mostrar(`${posicao}: clicando em Consultar…`, 'info');
+      await clicar(janela, alvo, cfg.x, cfg.y, vale);
+      if (vale()) mostrar(`${posicao}: consultando. Se aparecer o captcha, resolva; o resultado entra sozinho.`, 'ok');
     }
 
     /** Página aberta que não é o formulário nem o resultado (em branco, erro do portal ou do repasse). */
@@ -146,6 +235,7 @@
 
     async function aoCarregar() {
       const g = ++geracao;
+      marcar(); // a mira volta só se esta página for o formulário com clique automático
       const cnpj = vez();
       if (!cnpj) return;
       let doc = null;
@@ -239,8 +329,11 @@
       janela.addEventListener('focus', focar);
 
       const posicao = `${e.indice + 1} de ${e.fila.length}`;
+      const cfg = obterClique ? obterClique() : null;
+      // Depois de uma recusa da Receita, quem tenta de novo é a pessoa.
       if (erros.some((x) => /captcha/i.test(x))) mostrar(`${posicao}: a Receita recusou o captcha. Clique em Consultar de novo.`, 'erro');
       else if (erros.length && tentou) mostrar(`${posicao}: ${erros.join(' | ')}. Consultar tenta de novo.`, 'erro');
+      else if (cfg && cfg.ligado && !erros.length && e.automaticos < CLIQUES_POR_CNPJ) await cliqueAutomatico(g, doc, botao, cfg, posicao, cnpj);
       else mostrar(`${posicao}: CNPJ ${formatar(cnpj)}. Clique em Consultar ou aperte Enter.`, 'ok');
     }
 
@@ -248,7 +341,7 @@
       const fila = [...new Set((Array.isArray(lista) ? lista : []).filter((c) => typeof c === 'string' && CNPJ.test(c)))];
       if (!fila.length) return;
       montar();
-      Object.assign(e, { fila, indice: 0, rodando: true, pulados: [], falhas: 0, enviado: '' });
+      Object.assign(e, { fila, indice: 0, rodando: true, pulados: [], falhas: 0, enviado: '', automaticos: 0 });
       geracao++;
       if (!ui.janela.open) ui.janela.showModal();
       mostrar('Abrindo a Consulta Optantes…', 'info');

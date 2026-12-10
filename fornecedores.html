@@ -121,7 +121,7 @@
         <h2 id="t4">Não deu para consultar</h2>
         <span id="semiContagem"></span>
       </div>
-      <p class="dica">Fornecedores sem resposta de IBS/CBS ou com falha na consulta, uma linha por empresa. O botão abre a Consulta Optantes da Receita numa janela aqui no site, com o CNPJ já colado. <b>Você clica em Consultar (ou aperta Enter)</b> e resolve o captcha, se aparecer. O resultado é lido, esta tabela e a de cima são atualizadas, e o próximo CNPJ entra sozinho.</p>
+      <p class="dica">Fornecedores sem resposta de IBS/CBS ou com falha na consulta, uma linha por empresa. O botão abre a Consulta Optantes da Receita numa janela aqui no site, com o CNPJ já colado, e <b>o site clica em Consultar sozinho</b> depois de alguns segundos (você também pode clicar ou apertar Enter). Você resolve o captcha, se aparecer. O resultado é lido, esta tabela e a de cima são atualizadas, e o próximo CNPJ entra sozinho.</p>
       <label class="opcao-ibs" style="margin-top:10px">
         <input id="receitaTodos" type="checkbox">
         <span>Incluir MEIs e não optantes (útil para achar quem entra no Simples em 2027)</span>
@@ -153,7 +153,7 @@
 
   <footer class="conteudo">
     <p>Só os números de CNPJ são enviados às APIs públicas (Minha Receita; reservas: BrasilAPI e CNPJá). A lista e os resultados ficam salvos para a sua empresa, e só os usuários dela os veem.</p>
-    <p>Este site usa as cópias públicas dos dados abertos do CNPJ da Receita Federal, atualizadas periodicamente: não é uma consulta em tempo real. A consulta no portal da Receita é opcional: abre numa janela dentro do site, que repassa os pedidos ao portal, e é você quem confirma cada consulta e resolve o captcha.</p>
+    <p>Este site usa as cópias públicas dos dados abertos do CNPJ da Receita Federal, atualizadas periodicamente: não é uma consulta em tempo real. A consulta no portal da Receita é opcional: abre numa janela dentro do site, que repassa os pedidos ao portal; o site clica em Consultar e é você quem resolve o captcha, se aparecer.</p>
   </footer>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"

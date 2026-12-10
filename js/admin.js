@@ -28,6 +28,12 @@
     renovacaoInfo: $('renovacaoInfo'),
     renovarAgora: $('renovarAgora'),
     avisoRenovacao: $('avisoRenovacao'),
+    formClique: $('formClique'),
+    cliqueLigado: $('cliqueLigado'),
+    cliqueAtraso: $('cliqueAtraso'),
+    cliqueX: $('cliqueX'),
+    cliqueY: $('cliqueY'),
+    avisoClique: $('avisoClique'),
   };
   const B = window.Base;
 
@@ -627,10 +633,57 @@
     await carregarRenovacoes();
   });
 
+  // ------------------------------------------------------------ clique automático (js/optantes.js)
+
+  function mostrarClique(c) {
+    el.cliqueLigado.checked = c.ligado;
+    el.cliqueAtraso.value = String(c.atraso);
+    el.cliqueX.value = String(c.x);
+    el.cliqueY.value = String(c.y);
+  }
+
+  async function carregarClique() {
+    const r = await B.lerClique(S.obterCliente());
+    mostrarClique(r.clique);
+    if (!r.doBanco) caixa(el.avisoClique, 'erro', 'Mostrando o padrão: para salvar, rode supabase/7-clique-automatico.sql no Supabase (se ainda não rodou).');
+    el.formClique.querySelector('button').disabled = false;
+  }
+
+  el.formClique.addEventListener('input', () => caixa(el.avisoClique, '', ''));
+  el.formClique.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const botao = el.formClique.querySelector('button');
+    const lido = { ligado: el.cliqueLigado.checked, atraso: el.cliqueAtraso.value.replace(',', '.'), x: el.cliqueX.value, y: el.cliqueY.value };
+    const L = B.LIMITES_CLIQUE;
+    if (!B.cliqueValido(lido)) {
+      return caixa(
+        el.avisoClique,
+        'erro',
+        `Confira os valores: atraso de ${L.atraso[0]} a ${L.atraso[1]} segundos (até 1 casa decimal); X e Y inteiros de ${L.x[0]} a ${L.x[1]}.`
+      );
+    }
+    botao.disabled = true;
+    caixa(el.avisoClique, '', '');
+    try {
+      const r = await chamar('salvarClique', B.cliqueValido(lido));
+      mostrarClique(r);
+      caixa(
+        el.avisoClique,
+        'ok',
+        r.ligado
+          ? `Salvo. O site clica em Consultar ${String(r.atraso).replace('.', ',')} s depois de o CNPJ entrar, no ponto ${r.x} × ${r.y}. Vale na próxima vez que a página de consulta for aberta.`
+          : 'Salvo. Clique automático desligado: a pessoa clica em Consultar. Vale na próxima vez que a página de consulta for aberta.'
+      );
+    } catch (e) {
+      caixa(el.avisoClique, 'erro', e.message);
+    }
+    botao.disabled = false;
+  });
+
   (async function iniciar() {
     const r = await S.pronto;
     if (!r) return; // foi para o login
     estado.eu = r.perfil;
-    await Promise.all([carregar(), carregarVencimentos(), carregarRenovacoes()]);
+    await Promise.all([carregar(), carregarVencimentos(), carregarRenovacoes(), carregarClique()]);
   })();
 })();
