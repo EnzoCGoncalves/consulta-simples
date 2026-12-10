@@ -18,6 +18,7 @@
     arquivoEnt: $('arquivoEnt'),
     statusEnt: $('statusEnt'),
     erro: $('erro'),
+    limpar: $('limpar'),
     cartao: $('cartaoResultado'),
     contagem: $('contagem'),
     confere: $('confere'),
@@ -88,7 +89,20 @@
     atualizar();
   }
 
+  /** Tira os dois arquivos e o resultado, para começar de novo com outros. */
+  function limpar() {
+    Object.assign(estado, { fornecedores: null, entradas: null, nomeForn: '', nomeEnt: '', cruz: null, filtro: '' });
+    status('fornecedores', '', '');
+    status('entradas', '', '');
+    mostrarErro('');
+    el.corpo.replaceChildren();
+    el.grupos.replaceChildren();
+    atualizar();
+    el.arquivoForn.focus();
+  }
+
   function atualizar() {
+    el.limpar.hidden = !estado.fornecedores && !estado.entradas;
     estado.cruz = null;
     if (!estado.fornecedores || !estado.entradas) {
       el.cartao.hidden = true;
@@ -221,4 +235,5 @@
     });
   }
   el.baixar.addEventListener('click', baixar);
+  el.limpar.addEventListener('click', limpar);
 })();
