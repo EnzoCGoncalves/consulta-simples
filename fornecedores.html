@@ -4,7 +4,6 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <meta name="consulta-simples" content="1">
   <meta name="robots" content="noindex">
   <title>Fornecedores – Consulta Simples em Lote</title>
   <link rel="stylesheet" href="css/site.css">
@@ -122,7 +121,7 @@
         <h2 id="t4">Não deu para consultar</h2>
         <span id="semiContagem"></span>
       </div>
-      <p class="dica">Fornecedores sem resposta de IBS/CBS ou com falha na consulta, uma linha por empresa. O botão abre a Consulta Optantes da Receita com o CNPJ já colado. <b>Você clica em Consultar (ou aperta Enter)</b> e resolve o captcha, se aparecer. O resultado é lido, esta tabela e a de cima são atualizadas, e o próximo CNPJ entra sozinho.</p>
+      <p class="dica">Fornecedores sem resposta de IBS/CBS ou com falha na consulta, uma linha por empresa. O botão abre a Consulta Optantes da Receita numa janela aqui no site, com o CNPJ já colado. <b>Você clica em Consultar (ou aperta Enter)</b> e resolve o captcha, se aparecer. O resultado é lido, esta tabela e a de cima são atualizadas, e o próximo CNPJ entra sozinho.</p>
       <label class="opcao-ibs" style="margin-top:10px">
         <input id="receitaTodos" type="checkbox">
         <span>Incluir MEIs e não optantes (útil para achar quem entra no Simples em 2027)</span>
@@ -132,11 +131,6 @@
         <div id="semiTrilho" class="trilho" role="progressbar" aria-label="Progresso da verificação semi-manual" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="semiBarra"></div></div>
         <p id="receitaStatus" class="texto-ibs" aria-live="polite"></p>
       </div>
-      <details class="opcoes">
-        <summary>Como instalar e conectar a extensão</summary>
-        <p>Ainda não tem a extensão? <a href="downloads.html">Baixe na aba Downloads</a>, que tem o passo a passo com imagens (é só uma vez).</p>
-        <p>Com ela instalada, clique no ícone dela nesta aba: ele mostra <b>OK</b> quando conecta. Se recarregar a página, clique de novo.</p>
-      </details>
       <div id="semiRolagem" class="tabela-rolagem" tabindex="0" aria-label="Tabela da verificação semi-manual" style="margin-top:12px;position:relative">
         <table>
           <thead>
@@ -159,7 +153,7 @@
 
   <footer class="conteudo">
     <p>Só os números de CNPJ são enviados às APIs públicas (Minha Receita; reservas: BrasilAPI e CNPJá). A lista e os resultados ficam salvos para a sua empresa, e só os usuários dela os veem.</p>
-    <p>Este site usa as cópias públicas dos dados abertos do CNPJ da Receita Federal, atualizadas periodicamente: não é uma consulta em tempo real. A consulta no portal da Receita é opcional: roda no seu navegador, pela extensão, e é você quem confirma cada consulta e resolve o captcha.</p>
+    <p>Este site usa as cópias públicas dos dados abertos do CNPJ da Receita Federal, atualizadas periodicamente: não é uma consulta em tempo real. A consulta no portal da Receita é opcional: abre numa janela dentro do site, que repassa os pedidos ao portal, e é você quem confirma cada consulta e resolve o captcha.</p>
   </footer>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"
@@ -176,6 +170,8 @@
   <script src="js/nucleo.js"></script>
   <script src="js/relatorio.js"></script>
   <script src="js/base.js"></script>
+  <script src="js/leitor.js"></script>
+  <script src="js/optantes.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

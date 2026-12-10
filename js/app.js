@@ -63,8 +63,8 @@
     porCnpj: new Map(), // cnpj → linhas da planilha com esse CNPJ
     porRaiz: new Map(), // raiz do CNPJ → CNPJs da mesma empresa (matriz primeiro)
     consultas: new Map(), // cnpj → resposta da consulta principal (Simples/SIMEI)
-    receita: new Map(), // raiz do CNPJ → resultado da Consulta Optantes (extensão)
-    extensao: null, // { total, indice, rodando, atual, pulados } quando a extensão está conectada
+    receita: new Map(), // raiz do CNPJ → resultado da Consulta Optantes (verificação semi-manual)
+    verificacao: { total: 0, indice: 0, rodando: false, atual: null, pulados: [] }, // a janela da Receita (optantes.js)
     abertaEm: Date.now(),
     rodando: false,
     faseSimples: false, // true enquanto a consulta principal está em andamento
@@ -277,7 +277,6 @@
     estado.filtro = '';
     indexar();
     await trazerSalvos(estado.unicos);
-    if (estado.extensao) falarComExtensao({ tipo: 'tudo' });
 
     const invalidos = estado.linhas.filter((l) => !l.valido).length;
     const validos = estado.linhas.length - invalidos;
@@ -336,12 +335,15 @@
     });
   }
 
-  // ------------------------------------------------------------ Consulta Optantes (extensão)
+  // ------------------------------------------------------------ Consulta Optantes (janela da Receita no site)
 
-  function falarComExtensao(dados) {
-    const destino = window.location.protocol === 'file:' ? '*' : window.location.origin;
-    window.postMessage(Object.assign({ canal: 'consulta-simples-site' }, dados), destino);
-  }
+  const janelaReceita = window.ConsultaOptantes.criar({
+    aoResultado: (r) => receberDaReceita([r]),
+    aoMudar: (s) => {
+      estado.verificacao = s;
+      atualizarReceita();
+    },
+  });
 
   /** Falta alguma coisa deste CNPJ? (falhou, não foi encontrado ou ficou sem resposta de IBS/CBS) */
   function semResposta(cnpj) {
@@ -362,28 +364,27 @@
 
   /** A 2ª tabela: as empresas que faltam e as que já foram resolvidas pela verificação semi-manual. */
   function atualizarReceita() {
-    const x = estado.extensao;
+    const x = estado.verificacao;
     const pronto = estado.executou && !estado.faseSimples;
     const pend = pronto ? new Set(pendentesReceita().map(N.raizCnpj)) : new Set();
     const raizes = pronto ? [...estado.porRaiz.keys()].filter((r) => pend.has(r) || (estado.receita.has(r) && estado.porRaiz.get(r).some((c) => estado.consultas.has(c)))) : [];
     const feitas = raizes.length - pend.size;
-    const rodando = !!(x && x.rodando);
+    const rodando = x.rodando;
 
     el.cartaoSemi.hidden = !raizes.length;
     el.semiContagem.textContent = raizes.length ? `${feitas} de ${raizes.length} ${raizes.length === 1 ? 'verificada' : 'verificadas'}` : '';
     mostrarBarra(el.semiBarra, el.semiTrilho, feitas, raizes.length);
 
     let t;
-    if (!x) t = 'Extensão não conectada. Com a extensão instalada, clique no ícone dela nesta aba.';
-    else if (rodando) t = `Janela da Receita aberta: ${x.indice} de ${x.total}. Clique em Consultar ou aperte Enter a cada CNPJ.`;
-    else if (pend.size) t = `Extensão conectada. ${pend.size} ${pend.size === 1 ? 'empresa' : 'empresas'} para verificar.`;
+    if (rodando) t = `Janela da Receita aberta: ${x.indice} de ${x.total}. Clique em Consultar ou aperte Enter a cada CNPJ.`;
+    else if (pend.size) t = `${pend.size} ${pend.size === 1 ? 'empresa' : 'empresas'} para verificar.`;
     else t = 'Verificação concluída. A tabela de cima já está atualizada; é só baixar o relatório.';
     el.receitaStatus.textContent = t;
-    el.receitaAbrir.disabled = !x || !pend.size;
+    el.receitaAbrir.disabled = rodando || !pend.size;
     el.receitaAbrir.textContent = `${feitas || rodando ? 'Continuar' : 'Iniciar'} Verificação Semi-Manual${pend.size ? ` (${pend.size})` : ''}`;
 
     const naVez = rodando && x.atual ? N.raizCnpj(x.atual) : '';
-    const pulados = new Set(x && Array.isArray(x.pulados) ? x.pulados.map(N.raizCnpj) : []);
+    const pulados = new Set(x.pulados.map(N.raizCnpj));
     const frag = document.createDocumentFragment();
     let trNaVez = null;
     for (const raiz of raizes) {
@@ -428,13 +429,13 @@
       return atual.tipo !== 'ok' || atual.optanteSimples !== /^optante/i.test(r.simples) || atual.mei !== /^enquadrad/i.test(r.simei);
     });
 
-  function receberDaExtensao(lista) {
+  function receberDaReceita(lista) {
     let novas = 0; // verificadas na Receita agora (para o registro de uso)
     for (const bruto of Array.isArray(lista) ? lista : []) {
       const r = N.validarReceita(bruto);
       if (!r) continue;
       const raiz = N.raizCnpj(r.cnpj);
-      if (!estado.porRaiz.has(raiz) || !estado.base) continue; // a extensão manda tudo de novo quando a planilha muda
+      if (!estado.porRaiz.has(raiz) || !estado.base) continue;
       // Resultado de antes desta página: só se ainda não venceu e se a consulta de agora não o contradiz.
       if (!daSessao(r) && (forcar() || !estado.base.receitaVale(r) || semConfirmacao(raiz, r))) continue;
       const atual = estado.receita.get(raiz);
@@ -918,22 +919,7 @@
   el.baixar.addEventListener('click', baixarResultado);
   el.modelo.addEventListener('click', baixarModelo);
   el.receitaTodos.addEventListener('change', atualizarReceita);
-  el.receitaAbrir.addEventListener('click', () => {
-    const fila = pendentesReceita();
-    if (estado.extensao && fila.length) falarComExtensao({ tipo: 'iniciar', fila });
-  });
-  window.addEventListener('message', (ev) => {
-    const m = ev.data;
-    if (ev.source !== window || !m || m.canal !== 'consulta-simples-extensao') return;
-    if (m.tipo === 'situacao' && m.situacao) {
-      estado.extensao = m.situacao;
-      atualizarReceita();
-    } else if (m.tipo === 'resultados') {
-      receberDaExtensao(m.resultados);
-    } else if (m.tipo === 'erro') {
-      mostrarErro(`Extensão: ${m.erro}`);
-    }
-  });
+  el.receitaAbrir.addEventListener('click', () => janelaReceita.iniciar(pendentesReceita()));
   el.limparCache.addEventListener('click', async () => {
     if (!estado.base) return;
     const n = estado.salvos;
@@ -942,7 +928,6 @@
     el.limparCache.disabled = true;
     try {
       await estado.base.limpar();
-      falarComExtensao({ tipo: 'limpar' });
       estado.salvos = 0;
       atualizarInfoCache();
       el.infoCache.textContent = 'Resultados salvos apagados.';
@@ -1023,7 +1008,6 @@
       estado.executou = true; // o que está salvo já aparece; o resto fica pendente
       indexar();
       await trazerSalvos(estado.unicos);
-      if (estado.extensao) falarComExtensao({ tipo: 'tudo' });
     }
     estado.ocupado = false;
     if (lista) redesenharLista();
@@ -1056,7 +1040,6 @@
     for (const f of novos) estado.linhas.push(novaLinha(f.cnpj, f.nome));
     indexar();
     await trazerSalvos(novos.map((f) => f.cnpj));
-    if (estado.extensao) falarComExtensao({ tipo: 'tudo' });
     redesenharLista();
     return novos.map((f) => f.cnpj);
   }

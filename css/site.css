@@ -195,6 +195,20 @@ td .remover { white-space: nowrap; }
 .rel-grupo:disabled { opacity: .5; cursor: not-allowed; }
 .rel-grupo:focus-visible { outline: 3px solid color-mix(in srgb, var(--primaria) 45%, transparent); outline-offset: 2px; }
 
+/* Janela da Consulta Optantes (js/optantes.js). Altura fixa: o botão Consultar fica sempre no mesmo ponto da tela. */
+.janela-receita {
+  width: min(860px, calc(100vw - 24px)); max-width: none; max-height: none; padding: 0;
+  border: 1px solid var(--borda); border-radius: var(--raio); background: var(--cartao); color: var(--texto);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, .35); overflow: hidden;
+}
+.janela-receita::backdrop { background: rgba(10, 14, 20, .55); }
+.janela-cab { display: flex; align-items: center; gap: 8px; height: 58px; padding: 0 12px; border-bottom: 1px solid var(--borda); }
+.janela-status { flex: 1; min-width: 0; margin: 0; font-weight: 600; font-size: .94rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.janela-status[data-tipo="ok"] { color: var(--sim); }
+.janela-status[data-tipo="erro"] { color: var(--erro); }
+.janela-cab .botao { flex: none; min-height: 38px; padding: 6px 12px; }
+.janela-receita iframe { display: block; width: 100%; height: min(640px, calc(100vh - 110px)); border: 0; background: #fff; }
+
 footer { padding: 0 0 32px; color: var(--suave); font-size: .85rem; }
 footer p { margin: 4px 0; }
 

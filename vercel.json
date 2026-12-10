@@ -17,7 +17,12 @@
     { "path": "/api/renovar", "schedule": "0 22 * * *" },
     { "path": "/api/renovar", "schedule": "0 23 * * *" }
   ],
+  "rewrites": [
+    { "source": "/consultaoptantes", "destination": "/api/receita" },
+    { "source": "/consultaoptantes/:caminho*", "destination": "/api/receita?__caminho=:caminho*" }
+  ],
   "functions": {
-    "api/renovar.js": { "maxDuration": 300 }
+    "api/renovar.js": { "maxDuration": 300 },
+    "api/receita.js": { "maxDuration": 30 }
   }
 }

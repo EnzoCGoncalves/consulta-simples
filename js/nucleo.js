@@ -675,7 +675,7 @@
     return doRegime.length === 1 ? doRegime[0][3] : '';
   }
 
-  /** Texto da coluna de IBS ou CBS a partir da Consulta Optantes (extensão). */
+  /** Texto da coluna de IBS ou CBS a partir da Consulta Optantes (verificação semi-manual). */
   function colunaDaReceita(receita, regime) {
     const situacao = receita[regime.toLowerCase()];
     // "Não optante" é a situação de hoje; a opção para o próximo semestre fica só nos eventos futuros.
@@ -688,7 +688,7 @@
     return situacao || TEXTO.regimeVerificar;
   }
 
-  /** Confere o que veio da extensão. Devolve só os campos esperados, ou null. */
+  /** Confere o que veio da Consulta Optantes. Devolve só os campos esperados, ou null. */
   function validarReceita(r) {
     if (!r || typeof r !== 'object' || !/^[0-9A-Z]{12}\d{2}$/.test(r.cnpj) || !Number.isFinite(r.em)) return null;
     const txt = (v) => (typeof v === 'string' ? v.slice(0, 400) : '');
@@ -1112,7 +1112,7 @@
           salvoEm: agora(),
         });
       },
-      // Consulta Optantes (extensão): o prazo conta da consulta, não de quando o site recebeu.
+      // Consulta Optantes: o prazo conta da consulta, não de quando o site recebeu.
       lerReceita(raiz, dias) {
         const e = ler(`r:${raiz}`);
         return valido(e, dias) || (e && dias > 0 && receitaDuradoura(e.dados, agora())) ? validarReceita(e.dados) : null;
