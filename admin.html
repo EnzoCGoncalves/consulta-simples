@@ -75,7 +75,7 @@
 
     <section class="cartao" aria-labelledby="tClique">
       <h2 id="tClique">Verificação Automática: clique no Consultar</h2>
-      <p class="dica" style="margin-top:0">Na janela da Consulta Optantes, o site clica sozinho no botão Consultar, no ponto abaixo, depois do atraso contado a partir de quando o CNPJ entra no formulário. O captcha continua com a pessoa: se aparecer, ela resolve. O clique só acontece se o ponto estiver em cima do botão Consultar, e não acontece se a pessoa mexer no formulário antes ou se a Receita tiver recusado a consulta anterior. Vale para todas as empresas.</p>
+      <p class="dica" style="margin-top:0">Na janela da Consulta Optantes, o site clica sozinho no botão Consultar, no ponto abaixo, depois do atraso contado a partir de quando o CNPJ entra no formulário; espera o atraso de novo e clica mais uma vez, se a página ainda estiver no formulário. O captcha continua com a pessoa: se aparecer, ela resolve. O clique só acontece se o ponto estiver em cima do botão Consultar, e não acontece se a pessoa mexer no formulário antes, se a consulta já tiver sido enviada, se o desafio do captcha estiver aberto ou se a Receita tiver recusado a consulta anterior. Vale para todas as empresas.</p>
       <form id="formClique" class="form-linha" novalidate>
         <label class="campo campo-numero">Atraso (segundos)
           <input id="cliqueAtraso" type="number" min="1" max="30" step="0.1" inputmode="decimal" required></label>
