@@ -47,7 +47,6 @@
     corpo: $('corpo'),
     receitaStatus: $('receitaStatus'),
     receitaAbrir: $('receitaAbrir'),
-    receitaTodos: $('receitaTodos'),
     cartaoSemi: $('cartaoSemi'),
     semiContagem: $('semiContagem'),
     semiBarra: $('semiBarra'),
@@ -402,7 +401,7 @@
     const r = resultadoDe(cnpj);
     if (!r) return false;
     if (r.tipo !== 'ok') return true;
-    return r.ibs === N.TEXTO.regimeVerificar || r.cbs === N.TEXTO.regimeVerificar || el.receitaTodos.checked;
+    return r.ibs === N.TEXTO.regimeVerificar || r.cbs === N.TEXTO.regimeVerificar;
   }
 
   /** Um CNPJ por empresa (matriz, se estiver na planilha) que ainda não foi consultado na Receita. */
@@ -975,7 +974,6 @@
   el.baixar.addEventListener('click', baixarResultado);
   el.modelo.addEventListener('click', baixarModelo);
   if (el.limparArquivo) el.limparArquivo.addEventListener('click', limparArquivo);
-  el.receitaTodos.addEventListener('change', atualizarReceita);
   el.receitaAbrir.addEventListener('click', () => janelaReceita.iniciar(pendentesReceita()));
   el.limparCache.addEventListener('click', async () => {
     if (!estado.base) return;
