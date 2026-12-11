@@ -18,7 +18,8 @@
     { "path": "/api/renovar", "schedule": "0 23 * * *" }
   ],
   "redirects": [
-    { "source": "/downloads.html", "destination": "/index.html", "permanent": false }
+    { "source": "/downloads.html", "destination": "/index.html", "permanent": false },
+    { "source": "/fornecedores.html", "destination": "/index.html", "permanent": false }
   ],
   "rewrites": [
     { "source": "/consultaoptantes", "destination": "/api/receita" },

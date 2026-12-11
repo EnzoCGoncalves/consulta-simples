@@ -1,5 +1,5 @@
 /*
- * Resultados salvos e fornecedores da empresa, no servidor (Supabase). Cada empresa só vê os seus.
+ * Resultados salvos da empresa, no servidor (Supabase). Cada empresa só vê os seus.
  * Um resultado vale até a próxima data de vencimento depois do dia em que foi consultado
  * (as datas ficam na Administração; ex.: consultado em 15/12 → vale até 01/02, se 01/02 for uma delas).
  * As funções de data não usam o navegador: funcionam no Node (module.exports) para poder ser testadas.
@@ -285,7 +285,7 @@
       /** Até quando vale o que for consultado hoje. */
       venceHoje: () => proximoVencimento(hoje(), datas.simples),
 
-      /** Apaga todos os resultados salvos da empresa (a lista de fornecedores fica). */
+      /** Apaga todos os resultados salvos da empresa. */
       async limpar() {
         await descarregar();
         for (const tabela of ['base_simples', 'base_receita']) {
@@ -294,49 +294,6 @@
         }
         simples.clear();
         receita.clear();
-      },
-
-      // ---------------------------------------------------------- fornecedores
-
-      async listarFornecedores() {
-        const todos = [];
-        for (let de = 0; ; de += 1000) {
-          const { data, error } = await sb
-            .from('fornecedores')
-            .select('cnpj, nome')
-            .eq('empresa_id', empresaId)
-            .order('nome')
-            .order('cnpj')
-            .range(de, de + 999);
-          if (error) throw error;
-          todos.push(...data);
-          if (data.length < 1000) return todos;
-        }
-      },
-
-      /** Acrescenta à lista; quem já estiver nela fica como está. */
-      async adicionarFornecedores(lista) {
-        for (let i = 0; i < lista.length; i += 500) {
-          const linhas = lista.slice(i, i + 500).map((f) => ({ empresa_id: empresaId, cnpj: f.cnpj, nome: String(f.nome || '').trim().slice(0, 200) }));
-          const { error } = await sb.from('fornecedores').upsert(linhas, { onConflict: 'empresa_id,cnpj', ignoreDuplicates: true });
-          if (error) throw error;
-        }
-      },
-
-      /** Põe o nome em quem entrou na lista sem nome (não troca nome que alguém digitou). */
-      async nomearFornecedor(cnpj, nome) {
-        const { error } = await sb
-          .from('fornecedores')
-          .update({ nome: String(nome || '').trim().slice(0, 200) })
-          .eq('empresa_id', empresaId)
-          .eq('cnpj', cnpj)
-          .eq('nome', '');
-        if (error) throw error;
-      },
-
-      async removerFornecedor(cnpj) {
-        const { error } = await sb.from('fornecedores').delete().eq('empresa_id', empresaId).eq('cnpj', cnpj);
-        if (error) throw error;
       },
     };
   }

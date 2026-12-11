@@ -15,19 +15,18 @@
       <div class="barra-topo">
         <nav class="abas" aria-label="Páginas do site">
           <a href="consulta.html" aria-current="page">Consulta em lote</a>
-          <a href="fornecedores.html">Fornecedores</a>
           <a href="movimentacao.html">Movimentação</a>
         </nav>
         <div id="sessao" class="sessao" hidden></div>
       </div>
       <h1>Consulta do Simples Nacional em lote</h1>
-      <p>Envie uma planilha com os CNPJs das empresas e receba de volta a situação de cada uma no Simples Nacional e no SIMEI.</p>
+      <p>Envie uma planilha com os CNPJs das empresas, ou digite um CNPJ, e receba de volta a situação de cada uma no Simples Nacional e no SIMEI.</p>
     </div>
   </header>
 
   <main class="conteudo">
     <section class="cartao" aria-labelledby="t1">
-      <h2 id="t1"><span class="passo" aria-hidden="true">1</span> Envie a planilha</h2>
+      <h2 id="t1"><span class="passo" aria-hidden="true">1</span> Envie a planilha ou digite o CNPJ</h2>
       <label id="zona" class="zona" for="arquivo">
         <input id="arquivo" class="oculto" type="file" accept=".xlsx,.xlsm,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -37,6 +36,14 @@
         <span class="zona-sub">ou clique para escolher o arquivo</span>
       </label>
       <p class="dica">O site procura sozinho a coluna do CNPJ e a do nome (EMPRESA, Razão Social, Fornecedor…), em qualquer posição, inclusive em relatórios exportados do sistema contábil. Basta ter um CNPJ por linha. Confira no resumo quais colunas foram usadas. Só CNPJs são consultados: linhas com CPF, CEI/CNO, CAEPF ou CNPJ zerado são ignoradas automaticamente. <a href="#" id="modelo">Baixar planilha modelo</a></p>
+      <form id="formNovo" class="form-linha" novalidate>
+        <label class="campo">CNPJ
+          <input id="novoCnpj" type="text" maxlength="24" autocomplete="off" spellcheck="false" placeholder="00.000.000/0000-00" required></label>
+        <label class="campo">Nome (opcional)
+          <input id="novoNome" type="text" maxlength="200" autocomplete="off" placeholder="Em branco: usa a razão social"></label>
+        <button class="botao principal" type="submit" disabled>Adicionar e consultar</button>
+      </form>
+      <div id="avisoNovo" role="status" hidden></div>
       <div id="resumo" class="resumo" hidden></div>
       <button id="limparArquivo" class="botao" type="button" style="margin-top:12px" hidden>Limpar arquivo</button>
       <div id="erro" class="erro-caixa" role="alert" hidden></div>

@@ -1,6 +1,6 @@
 /*
  * Abas que não perdem o que está na tela.
- * index.html é só a moldura: cada aba (Consulta em lote, Fornecedores, Movimentação, Administração) abre numa janela
+ * index.html é só a moldura: cada aba (Consulta em lote, Movimentação, Administração) abre numa janela
  * dentro dela na primeira vez e depois fica aberta, escondida, enquanto a pessoa está em outra aba. Trocar de aba só
  * mostra outra janela: a planilha enviada, os resultados, o que foi digitado e até uma consulta em andamento continuam
  * lá. Recarregar a página (F5) ou sair do sistema começa tudo de novo.
@@ -14,13 +14,12 @@
 
   const ABAS = {
     consulta: { pagina: 'consulta.html', titulo: 'Consulta em lote' },
-    fornecedores: { pagina: 'fornecedores.html', titulo: 'Fornecedores' },
     movimentacao: { pagina: 'movimentacao.html', titulo: 'Movimentação' },
     admin: { pagina: 'admin.html', titulo: 'Administração' },
   };
   const INICIAL = 'consulta';
 
-  /** Nome da aba de um endereço (/fornecedores.html → 'fornecedores'), ou '' se não for uma aba. */
+  /** Nome da aba de um endereço (/movimentacao.html → 'movimentacao'), ou '' se não for uma aba. */
   function abaDoCaminho(caminho) {
     const arquivo = caminho.split('/').pop();
     if (arquivo === '' || arquivo === 'index.html') return INICIAL;
@@ -28,7 +27,7 @@
     return '';
   }
 
-  /** Endereço da moldura já na aba: index.html, index.html#fornecedores… */
+  /** Endereço da moldura já na aba: index.html, index.html#movimentacao… */
   const enderecoDaAba = (nome) => (nome === INICIAL ? 'index.html' : `index.html#${nome}`);
 
   // ------------------------------------------------------------ moldura (index.html)

@@ -11,7 +11,7 @@
   const VOLTA = {
     'index.html': 'index.html',
     'consulta.html': 'index.html',
-    'fornecedores.html': 'index.html#fornecedores',
+    'fornecedores.html': 'index.html', // a aba Fornecedores saiu: vai para a Consulta em lote
     'movimentacao.html': 'index.html#movimentacao',
     'admin.html': 'index.html#admin',
   };
