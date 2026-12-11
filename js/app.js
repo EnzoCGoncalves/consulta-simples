@@ -348,6 +348,7 @@
     aoMudar: (s) => {
       estado.verificacao = s;
       atualizarReceita();
+      agendarPublicacao(); // a verificação terminou: o relatório de Entradas e Faturamento pega o IBS/CBS
     },
   });
 
@@ -707,6 +708,7 @@
     atualizarInfoCache();
     atualizarReceita();
     atualizarRelatorio();
+    agendarPublicacao();
   }
 
   // ------------------------------------------------------------ progresso
@@ -882,19 +884,63 @@
 
   // ------------------------------------------------------------ downloads
 
+  /** O relatório em Excel: o do botão Baixar, e o que vai para Entradas e Faturamento. */
+  function gerarRelatorio() {
+    return R.gerar(window.JSZip, R.montarFornecedores(itensDoRelatorio()), {
+      arquivo: estado.nomeArquivo,
+      data: new Date().toLocaleDateString('pt-BR'),
+      colunas: N.COLUNAS_SAIDA,
+      linhas: estado.linhas.map((l) => valoresSaida(l)),
+    });
+  }
+
   async function baixarResultado() {
     if (!estado.linhas.length) return;
     try {
-      const bytes = await R.gerar(window.JSZip, R.montarFornecedores(itensDoRelatorio()), {
-        arquivo: estado.nomeArquivo,
-        data: new Date().toLocaleDateString('pt-BR'),
-        colunas: N.COLUNAS_SAIDA,
-        linhas: estado.linhas.map((l) => valoresSaida(l)),
-      });
-      salvarArquivo(bytes, R.nomeArquivo());
+      salvarArquivo(await gerarRelatorio(), R.nomeArquivo());
     } catch (e) {
       mostrarErro(`Não foi possível gerar o relatório: ${e && e.message ? e.message : e}`);
     }
+  }
+
+  // ------------------------------------------------------------ relatório para Entradas e Faturamento
+
+  /*
+   * O resultado vai sozinho para o quadro "Relatório de fornecedores" de Entradas e Faturamento: o mesmo Excel do
+   * botão Baixar, levado pela moldura das abas (js/abas.js). Sai de novo quando o resultado muda (fim da consulta,
+   * CNPJ digitado, fim da Verificação Automática). Sem resultado (planilha ainda não consultada, Limpar arquivo),
+   * sai null e o quadro de lá esvazia.
+   */
+  const CHAVE_RELATORIO = 'relatorio-consulta';
+  let publicado = ''; // o resultado que já foi entregue ('' = nenhum)
+  let vezPublicacao = 0;
+  let esperaPublicacao = 0;
+
+  function agendarPublicacao() {
+    if (!window.AbaDoSite || !window.AbaDoSite.publicar) return;
+    clearTimeout(esperaPublicacao);
+    esperaPublicacao = setTimeout(publicarRelatorio, 400);
+  }
+
+  async function publicarRelatorio() {
+    // Consultando ou na Verificação Automática: espera terminar (o fim chama de novo), para não pesar na consulta.
+    if (estado.rodando || estado.ocupado || estado.verificacao.rodando) return;
+    const pronto = estado.linhas.length > 0 && estado.executou;
+    const resultado = pronto ? [estado.nomeArquivo, ...estado.linhas.map((l) => valoresSaida(l).join('\t'))].join('\n') : '';
+    if (resultado === publicado) return;
+    publicado = resultado;
+    const vez = ++vezPublicacao;
+    let valor = null;
+    if (pronto) {
+      try {
+        valor = { bytes: await gerarRelatorio(), arquivo: estado.nomeArquivo };
+      } catch (e) {
+        console.warn('Relatório para Entradas e Faturamento:', e);
+        publicado = null; // tenta de novo na próxima mudança
+        return;
+      }
+    }
+    if (vez === vezPublicacao) window.AbaDoSite.publicar(CHAVE_RELATORIO, valor);
   }
 
   async function baixarModelo(ev) {

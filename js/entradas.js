@@ -177,7 +177,7 @@
   }
 
   /**
-   * Lê a lista de fornecedores: o relatório baixado no site (aba Fornecedores) ou outra planilha com CNPJ
+   * Lê a lista de fornecedores: o relatório da Consulta em lote ou outra planilha com CNPJ
    * e nome. Escolhe a aba com mais CNPJs e, no empate, a com mais colunas.
    */
   function lerFornecedores(XLSX, dados) {
@@ -193,7 +193,7 @@
       if (!melhor || cab.cnpjs > melhor.cab.cnpjs || (cab.cnpjs === melhor.cab.cnpjs && titulos > melhor.titulos)) melhor = { nome, ws, matriz, cab, titulos };
     }
     if (!melhor) {
-      throw new Error('Não encontrei nenhuma coluna com CNPJ nesta planilha. Use o relatório de fornecedores baixado na Consulta em lote ou em Fornecedores.');
+      throw new Error('Não encontrei nenhuma coluna com CNPJ nesta planilha. Use o relatório de fornecedores da Consulta em lote.');
     }
     const { ws, matriz, cab } = melhor;
     const inicio = XLSX.utils.decode_range(ws['!ref']).s;

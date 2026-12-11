@@ -8,6 +8,8 @@
  * Este arquivo vai na moldura (index.html, <html data-casca>) e no começo do <head> de cada aba:
  * - aba aberta sozinha (endereço digitado, favorito): vai para a moldura já nessa aba;
  * - aba dentro da moldura: os links das abas pedem a troca à moldura em vez de abrir a página de novo.
+ * A moldura também guarda o que uma aba deixa para as outras (AbaDoSite.publicar / AbaDoSite.ler): o relatório da
+ * Consulta em lote vai assim para Entradas e Faturamento, sem baixar e enviar de novo.
  */
 (function () {
   'use strict';
@@ -89,6 +91,9 @@
       if (levarFoco) focar(quadro);
     }
 
+    /** O que uma aba deixou para as outras (chave → valor). Some ao recarregar a página, como o resto. */
+    const dados = new Map();
+
     window.Abas = {
       /** Troca de aba sem recarregar nada; o Voltar do navegador volta para a aba anterior. */
       ir(nome) {
@@ -96,6 +101,19 @@
         if (nome !== ativa) history.pushState(null, '', nome === INICIAL ? location.pathname : `#${nome}`);
         mostrar(nome, true);
       },
+      /** Guarda o valor e avisa as abas abertas (evento 'aba:dado', com a chave em detail). */
+      publicar(chave, valor) {
+        dados.set(chave, valor);
+        for (const quadro of quadros.values()) {
+          try {
+            const janela = quadro.contentWindow;
+            janela.dispatchEvent(new janela.CustomEvent('aba:dado', { detail: chave }));
+          } catch (e) {
+            // janela ainda sem página: ela lê o valor quando abrir
+          }
+        }
+      },
+      ler: (chave) => dados.get(chave),
     };
     window.addEventListener('popstate', () => mostrar(abaDaUrl(), true));
     window.addEventListener('hashchange', () => abaDaUrl() !== ativa && mostrar(abaDaUrl(), true));
@@ -123,8 +141,14 @@
   }
   if (!moldura) return;
 
-  /** Para a página saber se a pessoa está vendo esta aba (o evento 'aba:apareceu' avisa quando ela volta). */
-  window.AbaDoSite = { aparecendo: () => !!window.frameElement && window.frameElement.classList.contains('ativa') };
+  window.AbaDoSite = {
+    /** Para a página saber se a pessoa está vendo esta aba (o evento 'aba:apareceu' avisa quando ela volta). */
+    aparecendo: () => !!window.frameElement && window.frameElement.classList.contains('ativa'),
+    /** Deixa um valor para as outras abas (null tira); elas recebem o evento 'aba:dado'. */
+    publicar: (chave, valor) => moldura.publicar(chave, valor),
+    /** O valor que outra aba deixou (undefined se nenhuma deixou). */
+    ler: (chave) => moldura.ler(chave),
+  };
 
   document.addEventListener('click', (ev) => {
     if (ev.defaultPrevented || ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;

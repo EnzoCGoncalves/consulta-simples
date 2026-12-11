@@ -1,6 +1,8 @@
 /*
  * Página Entradas e Faturamento (movimentacao.html): recebe o relatório de fornecedores e o Acompanhamento de Entradas,
  * mostra o cruzamento e baixa a planilha. A lógica fica em entradas.js; tudo roda no navegador.
+ * O relatório de fornecedores vem sozinho da Consulta em lote; um arquivo enviado aqui fica no lugar dele até
+ * Limpar arquivos.
  */
 (function () {
   'use strict';
@@ -27,7 +29,8 @@
     corpo: $('corpo'),
   };
 
-  const estado = { fornecedores: null, entradas: null, nomeForn: '', nomeEnt: '', cruz: null, filtro: '' };
+  // origemForn: de onde veio o relatório de fornecedores ('consulta' = Consulta em lote, 'arquivo' = enviado aqui).
+  const estado = { fornecedores: null, entradas: null, nomeForn: '', nomeEnt: '', origemForn: '', cruz: null, filtro: '' };
   const numero = (n) => n.toLocaleString('pt-BR');
 
   function mostrarErro(msg) {
@@ -78,7 +81,9 @@
           const x = r.fornecedores;
           estado.fornecedores = x;
           estado.nomeForn = arquivo.name;
-          status('fornecedores', 'ok', `${arquivo.name}: ${numero(x.fornecedores.length)} fornecedores com CNPJ (aba “${x.aba}”).`);
+          estado.origemForn = 'arquivo';
+          const n = x.fornecedores.length;
+          status('fornecedores', 'ok', `${arquivo.name}: ${numero(n)} ${n === 1 ? 'fornecedor' : 'fornecedores'} com CNPJ (aba “${x.aba}”).`);
         }
       } catch (e) {
         status(onde, ...antes);
@@ -89,12 +94,40 @@
     atualizar();
   }
 
-  /** Tira os dois arquivos e o resultado, para começar de novo com outros. */
+  /**
+   * Põe no quadro o relatório da Consulta em lote, se houver (e esvazia o quadro se ela não tiver mais resultado).
+   * Arquivo enviado aqui fica no lugar. Devolve true se o quadro mudou.
+   */
+  function usarConsulta() {
+    if (estado.origemForn === 'arquivo' || !window.AbaDoSite || !window.AbaDoSite.ler) return false;
+    const v = window.AbaDoSite.ler(CHAVE_CONSULTA);
+    if (!v) {
+      if (estado.origemForn !== 'consulta') return false;
+      Object.assign(estado, { fornecedores: null, nomeForn: '', origemForn: '' });
+      status('fornecedores', '', '');
+      return true;
+    }
+    const nome = v.arquivo ? `Consulta em lote (${v.arquivo})` : 'Consulta em lote';
+    try {
+      if (!window.XLSX) throw new Error('A biblioteca de planilhas não carregou. Confira a internet e recarregue a página.');
+      const x = E.lerFornecedores(window.XLSX, new Uint8Array(v.bytes)); // cópia: os bytes vêm de outra aba
+      Object.assign(estado, { fornecedores: x, nomeForn: nome, origemForn: 'consulta' });
+      const n = x.fornecedores.length;
+      status('fornecedores', 'ok', `Da ${nome}: ${numero(n)} ${n === 1 ? 'fornecedor' : 'fornecedores'} com CNPJ.`);
+    } catch (e) {
+      Object.assign(estado, { fornecedores: null, nomeForn: '', origemForn: 'consulta' });
+      status('fornecedores', 'erro', `Não deu para usar o resultado da ${nome}: ${e && e.message ? e.message : e}`);
+    }
+    return true;
+  }
+
+  /** Tira os arquivos enviados e o resultado; o relatório volta a ser o da Consulta em lote, se houver. */
   function limpar() {
-    Object.assign(estado, { fornecedores: null, entradas: null, nomeForn: '', nomeEnt: '', cruz: null, filtro: '' });
+    Object.assign(estado, { fornecedores: null, entradas: null, nomeForn: '', nomeEnt: '', origemForn: '', cruz: null, filtro: '' });
     status('fornecedores', '', '');
     status('entradas', '', '');
     mostrarErro('');
+    usarConsulta();
     el.corpo.replaceChildren();
     el.grupos.replaceChildren();
     atualizar();
@@ -102,7 +135,7 @@
   }
 
   function atualizar() {
-    el.limpar.hidden = !estado.fornecedores && !estado.entradas;
+    el.limpar.hidden = estado.origemForn !== 'arquivo' && !estado.entradas;
     estado.cruz = null;
     if (!estado.fornecedores || !estado.entradas) {
       el.cartao.hidden = true;
@@ -236,4 +269,11 @@
   }
   el.baixar.addEventListener('click', baixar);
   el.limpar.addEventListener('click', limpar);
+
+  // O relatório da Consulta em lote: o que já existe ao abrir esta aba e cada mudança depois.
+  const CHAVE_CONSULTA = 'relatorio-consulta';
+  window.addEventListener('aba:dado', (e) => {
+    if (e.detail === CHAVE_CONSULTA && usarConsulta()) atualizar();
+  });
+  if (usarConsulta()) atualizar();
 })();
