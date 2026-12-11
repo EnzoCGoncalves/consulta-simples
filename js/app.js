@@ -16,6 +16,7 @@
     arquivo: $('arquivo'),
     modelo: $('modelo'),
     resumo: $('resumo'),
+    limparArquivo: $('limparArquivo'), // só na consulta em lote
     erro: $('erro'),
     iniciar: $('iniciar'),
     cancelar: $('cancelar'),
@@ -326,6 +327,23 @@
     renderizarTabela();
     el.progresso.hidden = true;
     atualizarBotoes();
+  }
+
+  /**
+   * Consulta em lote: tira a planilha e os resultados da tela, para começar de novo com outra.
+   * O que já foi consultado continua salvo para a empresa: se a planilha voltar, sai na hora.
+   */
+  function limparArquivo() {
+    if (estado.rodando || estado.ocupado || estado.verificacao.rodando) return;
+    Object.assign(estado, { nomeArquivo: '', nomeAba: '', linhas: [], consultas: new Map(), receita: new Map(), executou: false, cancelado: false, filtro: '' });
+    indexar();
+    el.resumo.replaceChildren();
+    el.resumo.hidden = true;
+    mostrarErro('');
+    el.progresso.hidden = true;
+    renderizarTabela();
+    atualizarBotoes();
+    el.arquivo.focus();
   }
 
   // ------------------------------------------------------------ o que falta consultar
@@ -680,6 +698,10 @@
     el.baixar.disabled = !temArquivo || estado.rodando || (!estado.executou && estado.unicos.length > 0);
     for (const c of [el.simultaneas, el.consultarDeNovo, el.arquivo]) c.disabled = parado;
     el.zona.classList.toggle('bloqueada', parado);
+    if (el.limparArquivo) {
+      el.limparArquivo.hidden = !temArquivo;
+      el.limparArquivo.disabled = parado;
+    }
     if (el.formNovo) el.formNovo.querySelector('button').disabled = parado || !estado.base;
     atualizarInfoCache();
     atualizarReceita();
@@ -921,6 +943,7 @@
   });
   el.baixar.addEventListener('click', baixarResultado);
   el.modelo.addEventListener('click', baixarModelo);
+  if (el.limparArquivo) el.limparArquivo.addEventListener('click', limparArquivo);
   el.receitaTodos.addEventListener('change', atualizarReceita);
   el.receitaAbrir.addEventListener('click', () => janelaReceita.iniciar(pendentesReceita()));
   el.limparCache.addEventListener('click', async () => {
