@@ -27,7 +27,7 @@
   let pessoais = []; // nome, e-mail e empresa: não devem estar na senha
 
   const params = new URLSearchParams(location.search);
-  const volta = S.PAGINAS.includes(params.get('volta')) ? params.get('volta') : 'index.html';
+  const volta = Object.prototype.hasOwnProperty.call(S.VOLTA, params.get('volta')) ? S.VOLTA[params.get('volta')] : 'index.html';
 
   const ERRO_CONEXAO = 'Não deu para falar com o servidor. Confira a internet e tente de novo.';
   const MENSAGENS = {

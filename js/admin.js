@@ -91,7 +91,7 @@
     const { data } = await S.obterCliente().auth.getSession();
     const token = data && data.session && data.session.access_token;
     if (!token) {
-      location.replace('login.html?volta=admin.html');
+      S.irParaLogin();
       throw new Error('Sua sessão expirou. Entre de novo.');
     }
     let resposta;

@@ -1,5 +1,5 @@
 /*
- * Interface da consulta: em lote (index.html, uma planilha por vez) ou da lista de fornecedores da empresa
+ * Interface da consulta: em lote (consulta.html, uma planilha por vez) ou da lista de fornecedores da empresa
  * (fornecedores.html, data-modo="fornecedores"). A lógica (CNPJ, APIs, Excel) fica em nucleo.js;
  * os resultados salvos e a lista de fornecedores, no servidor, em base.js.
  */

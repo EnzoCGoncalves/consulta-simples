@@ -7,7 +7,24 @@
   'use strict';
 
   const cfg = window.CONFIG_SUPABASE || {};
-  const PAGINAS = ['index.html', 'fornecedores.html', 'movimentacao.html', 'admin.html'];
+  /** Páginas que pedem o login e para onde voltar depois dele: as abas abrem dentro de index.html (js/abas.js). */
+  const VOLTA = {
+    'index.html': 'index.html',
+    'consulta.html': 'index.html',
+    'fornecedores.html': 'index.html#fornecedores',
+    'movimentacao.html': 'index.html#movimentacao',
+    'admin.html': 'index.html#admin',
+  };
+
+  /** Dentro da moldura das abas, quem troca de página é a moldura inteira, e não só a aba. */
+  function janelaPrincipal() {
+    try {
+      if (window.top !== window && window.top.location.origin === location.origin) return window.top;
+    } catch (e) {
+      // moldura de outro endereço: troca só esta página
+    }
+    return window;
+  }
 
   /** A chave secreta nunca pode ficar no site. */
   function chaveSecreta(chave) {
@@ -107,10 +124,10 @@
   function irParaLogin(motivo) {
     const pagina = location.pathname.split('/').pop() || 'index.html';
     const p = new URLSearchParams();
-    if (PAGINAS.includes(pagina)) p.set('volta', pagina);
+    if (Object.prototype.hasOwnProperty.call(VOLTA, pagina)) p.set('volta', pagina);
     if (motivo && motivo !== 'sem-sessao') p.set('motivo', motivo);
     const q = p.toString();
-    location.replace(`login.html${q ? `?${q}` : ''}`);
+    janelaPrincipal().location.replace(`login.html${q ? `?${q}` : ''}`);
   }
 
   /** Nome da empresa e do usuário no topo, botão Sair e a aba Administração para o admin. */
@@ -173,7 +190,7 @@
       return irParaLogin(r.motivo);
     }
     if (r.perfil.trocar_senha) return irParaLogin('trocar');
-    if (soAdmin && r.perfil.papel !== 'admin') return location.replace('index.html');
+    if (soAdmin && r.perfil.papel !== 'admin') return janelaPrincipal().location.replace('index.html');
     mostrarSessao(r.perfil);
     // Saiu em outra aba ou a sessão foi encerrada no servidor: volta para o login.
     obterCliente().auth.onAuthStateChange((evento) => {
@@ -184,6 +201,6 @@
   }
 
   const nivel = document.documentElement.dataset.exigir;
-  window.Sessao = { PAGINAS, problemaConfig, obterCliente, carregarPerfil, registrarUso, sair, paraBR, pronto: null };
+  window.Sessao = { VOLTA, problemaConfig, obterCliente, carregarPerfil, registrarUso, sair, irParaLogin, paraBR, pronto: null };
   window.Sessao.pronto = nivel ? exigir(nivel === 'admin') : Promise.resolve(null);
 })();
