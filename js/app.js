@@ -367,6 +367,37 @@
   });
 
   /** Falta alguma coisa deste CNPJ? (falhou, não foi encontrado ou ficou sem resposta de IBS/CBS) */
+  /** A pessoa está vendo esta página: a aba do navegador está na frente e, no site, esta aba está aberta. */
+  const naTela = () => !document.hidden && (!window.AbaDoSite || window.AbaDoSite.aparecendo());
+
+  /** Roda fn assim que a pessoa estiver vendo a página (na hora, se já estiver). */
+  function quandoNaTela(fn) {
+    if (naTela()) return fn();
+    const ver = () => {
+      if (!naTela()) return;
+      window.removeEventListener('aba:apareceu', ver);
+      document.removeEventListener('visibilitychange', ver);
+      fn();
+    };
+    window.addEventListener('aba:apareceu', ver);
+    document.addEventListener('visibilitychange', ver);
+  }
+
+  /**
+   * Um botão faz tudo: terminou a consulta pelo botão, a Verificação Automática começa sozinha com quem ficou sem
+   * resposta. Se a pessoa estiver em outra aba, a janela da Receita só abre quando ela voltar. O botão da verificação
+   * continua lá para retomar se a janela for fechada.
+   */
+  function verificarEmSeguida() {
+    if (!estado.executou || estado.cancelado) return;
+    const linhas = estado.linhas;
+    quandoNaTela(() => {
+      if (estado.linhas !== linhas || estado.rodando || estado.ocupado || estado.verificacao.rodando) return;
+      const lista = pendentesReceita();
+      if (lista.length) janelaReceita.iniciar(lista);
+    });
+  }
+
   function semResposta(cnpj) {
     const r = resultadoDe(cnpj);
     if (!r) return false;
@@ -934,7 +965,7 @@
   });
 
   el.iniciar.addEventListener('click', () => {
-    executarConsulta().catch((e) => {
+    executarConsulta().then(verificarEmSeguida, (e) => {
       mostrarErro(`Erro inesperado: ${e && e.message ? e.message : e}`);
     });
   });

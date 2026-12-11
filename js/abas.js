@@ -80,6 +80,12 @@
       }
       ativa = nome;
       for (const [n, q] of quadros) q.classList.toggle('ativa', n === nome);
+      try {
+        const janela = quadro.contentWindow;
+        janela.dispatchEvent(new janela.Event('aba:apareceu')); // a aba pode estar esperando a pessoa voltar
+      } catch (e) {
+        // janela ainda sem página
+      }
       atualizarTitulo();
       if (levarFoco) focar(quadro);
     }
@@ -117,6 +123,9 @@
     // dentro de uma página de outro endereço: segue como página comum
   }
   if (!moldura) return;
+
+  /** Para a página saber se a pessoa está vendo esta aba (o evento 'aba:apareceu' avisa quando ela volta). */
+  window.AbaDoSite = { aparecendo: () => !!window.frameElement && window.frameElement.classList.contains('ativa') };
 
   document.addEventListener('click', (ev) => {
     if (ev.defaultPrevented || ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
