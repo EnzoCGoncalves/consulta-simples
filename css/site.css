@@ -194,7 +194,7 @@ tr.destaque td { background: var(--linha-ativa); }
 .rel-grupo:disabled { opacity: .5; cursor: not-allowed; }
 .rel-grupo:focus-visible { outline: 3px solid color-mix(in srgb, var(--primaria) 45%, transparent); outline-offset: 2px; }
 
-/* Movimentação (movimentacao.html): dois quadros de envio lado a lado. */
+/* Entradas e Faturamento (movimentacao.html): dois quadros de envio lado a lado. */
 .zonas { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
 .zona.pronta { border-style: solid; border-color: var(--sim); }
 .arquivo-status { margin: 8px 0 0; font-size: .9rem; color: var(--suave); min-height: 1.4em; overflow-wrap: anywhere; }

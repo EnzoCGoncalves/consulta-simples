@@ -1,5 +1,5 @@
 /*
- * Página Movimentação: recebe o relatório de fornecedores e o Acompanhamento de Entradas,
+ * Página Entradas e Faturamento (movimentacao.html): recebe o relatório de fornecedores e o Acompanhamento de Entradas,
  * mostra o cruzamento e baixa a planilha. A lógica fica em entradas.js; tudo roda no navegador.
  */
 (function () {

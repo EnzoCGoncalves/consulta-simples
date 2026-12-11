@@ -1,6 +1,6 @@
 /*
  * Abas que não perdem o que está na tela.
- * index.html é só a moldura: cada aba (Consulta em lote, Movimentação, Administração) abre numa janela
+ * index.html é só a moldura: cada aba (Consulta em lote, Entradas e Faturamento, Administração) abre numa janela
  * dentro dela na primeira vez e depois fica aberta, escondida, enquanto a pessoa está em outra aba. Trocar de aba só
  * mostra outra janela: a planilha enviada, os resultados, o que foi digitado e até uma consulta em andamento continuam
  * lá. Recarregar a página (F5) ou sair do sistema começa tudo de novo.
@@ -14,7 +14,7 @@
 
   const ABAS = {
     consulta: { pagina: 'consulta.html', titulo: 'Consulta em lote' },
-    movimentacao: { pagina: 'movimentacao.html', titulo: 'Movimentação' },
+    movimentacao: { pagina: 'movimentacao.html', titulo: 'Entradas e Faturamento' },
     admin: { pagina: 'admin.html', titulo: 'Administração' },
   };
   const INICIAL = 'consulta';
