@@ -6,10 +6,10 @@
  */
 (function (raiz, fabrica) {
   const node = typeof module === 'object' && module.exports;
-  const api = node ? fabrica(require('./nucleo.js'), require('./relatorio.js')) : fabrica(raiz.Nucleo, raiz.Relatorio);
+  const api = node ? fabrica(require('./nucleo.js'), require('./relatorio.js'), require('./cfop.js')) : fabrica(raiz.Nucleo, raiz.Relatorio, raiz.Cfop);
   if (node) module.exports = api;
   else raiz.Entradas = api;
-})(typeof self !== 'undefined' ? self : this, function (N, R) {
+})(typeof self !== 'undefined' ? self : this, function (N, R, C) {
   'use strict';
 
   const MEDIDAS = [
@@ -91,29 +91,37 @@
     return '';
   }
 
-  /** Lê o "Acompanhamento de Entradas" do Domínio: um bloco por fornecedor, com o valor contábil e os tributos. */
-  function lerEntradas(XLSX, dados) {
-    const wb = abrir(XLSX, dados);
-    let matriz = null;
-    let col = null;
+  /** A aba do Acompanhamento (de Entradas ou de Saídas) agrupada pelo rótulo `re` ("Fornecedor:", "CFOP:"). */
+  function abaDoAcompanhamento(XLSX, wb, re) {
     for (const nome of wb.SheetNames) {
       const ws = wb.Sheets[nome];
       if (!ws || !ws['!ref']) continue;
       const m = matrizDaAba(XLSX, ws);
       const c = cabecalhoEntradas(m);
-      if (c && m.some((l) => ROTULO_FORNECEDOR.test(primeiroTexto(l)))) {
-        matriz = m;
-        col = c;
-        break;
-      }
+      if (c && m.some((l) => re.test(primeiroTexto(l)))) return { matriz: m, col: c };
     }
-    if (!matriz) {
+    return null;
+  }
+
+  /** Lê o "Acompanhamento de Entradas" do Domínio: um bloco por fornecedor, com o valor contábil e os tributos. */
+  function lerEntradas(XLSX, dados) {
+    const aba = abaDoAcompanhamento(XLSX, abrir(XLSX, dados), ROTULO_FORNECEDOR);
+    if (!aba) {
       throw new Error(
         'Não reconheci o Acompanhamento de Entradas: faltam as linhas “Fornecedor:” e o cabeçalho com “Valor Contábil” e “Tipo”. ' +
           'Gere o relatório no Domínio agrupado por fornecedor e salve em Excel.'
       );
     }
+    const r = blocosDoAcompanhamento(aba.matriz, aba.col, ROTULO_FORNECEDOR);
+    if (!r.blocos.length) throw new Error('O Acompanhamento de Entradas não tem nenhum fornecedor.');
+    return r;
+  }
 
+  /**
+   * Os blocos do Acompanhamento, um por rótulo (fornecedor ou CFOP): valor contábil e tributos (base, valor, isentas e
+   * outras de cada tipo), mais empresa, CNPJ, período e o Total Geral do relatório.
+   */
+  function blocosDoAcompanhamento(matriz, col, re) {
     const blocos = [];
     const tipos = [];
     let atual = null;
@@ -122,8 +130,8 @@
     for (let r = 0; r < matriz.length; r++) {
       const linha = matriz[r] || [];
       const primeiro = primeiroTexto(linha);
-      if (ROTULO_FORNECEDOR.test(primeiro)) {
-        const nome = primeiro.replace(ROTULO_FORNECEDOR, '').trim() || texto(linha.slice(linha.findIndex((v) => texto(v)) + 1).find((v) => texto(v)));
+      if (re.test(primeiro)) {
+        const nome = primeiro.replace(re, '').trim() || texto(linha.slice(linha.findIndex((v) => texto(v)) + 1).find((v) => texto(v)));
         atual = { nome, cnpj: cnpjNaLinha(linha), linha: r + 1, valorContabil: 0, tributos: {}, ordem: [] };
         blocos.push(atual);
         noTotal = false;
@@ -154,7 +162,6 @@
         if (v != null) atual.tributos[tipo][m.id] += v;
       }
     }
-    if (!blocos.length) throw new Error('O Acompanhamento de Entradas não tem nenhum fornecedor.');
     for (const b of blocos) {
       b.valorContabil = centavos(b.valorContabil);
       for (const t of Object.values(b.tributos)) for (const m of MEDIDAS) t[m.id] = centavos(t[m.id]);
@@ -166,6 +173,78 @@
       blocos,
       tipos,
       totalGeral: totalGeral == null ? null : centavos(totalGeral),
+    };
+  }
+
+  // ---------------------------------------------------------------- Acompanhamento de Saídas
+
+  const ROTULO_CFOP = /^cfop\s*:/i;
+  const FORA_DA_BASE = /^(ICMS|IPI|ISS|PIS|COFINS)/;
+
+  /** Soma dos tributos que não entram na base da CBS e do IBS (ICMS, IPI, ISS, PIS e Cofins). */
+  function tributosForaDaBase(tributos) {
+    let fora = 0;
+    for (const tipo of Object.keys(tributos || {})) if (FORA_DA_BASE.test(N.normalizarCabecalho(tipo))) fora += tributos[tipo].valor;
+    return centavos(fora);
+  }
+
+  /**
+   * Lê o "Acompanhamento de Saídas" resumido do Domínio: um bloco por CFOP, com o valor contábil e os tributos.
+   * Cada CFOP vem separado (Cfop.saida): faturamento entra na conta; exportação e o resto (transferência, devolução de
+   * compra, remessa…) ficam fora. ICMS, IPI e ISS de cada CFOP saem da base da CBS e do IBS.
+   */
+  function lerSaidas(XLSX, dados) {
+    const aba = abaDoAcompanhamento(XLSX, abrir(XLSX, dados), ROTULO_CFOP);
+    if (!aba) {
+      throw new Error(
+        'Não reconheci o Acompanhamento de Saídas: faltam as linhas “CFOP:” e o cabeçalho com “Valor Contábil” e “Tipo”. ' +
+          'Gere o relatório resumido no Domínio, agrupado por CFOP, e salve em Excel.'
+      );
+    }
+    const r = blocosDoAcompanhamento(aba.matriz, aba.col, ROTULO_CFOP);
+    if (!r.blocos.length) throw new Error('O Acompanhamento de Saídas não tem nenhum CFOP.');
+    if (!r.blocos.some((b) => C.ehSaida(b.nome))) {
+      throw new Error(
+        'Este Acompanhamento está agrupado por CFOP, mas os CFOPs são de entrada. Para as compras, envie o Acompanhamento de Entradas ' +
+          'agrupado por fornecedor; para o faturamento, o Acompanhamento de Saídas.'
+      );
+    }
+    // O mesmo CFOP em dois blocos (quebra de página, por exemplo) vira um só.
+    const porCfop = new Map();
+    for (const b of r.blocos) {
+      const info = C.saida(b.nome);
+      const chave = info.cfop || b.nome;
+      if (!porCfop.has(chave)) porCfop.set(chave, Object.assign({}, info, { cfop: chave, valorContabil: 0, tributos: {}, ordem: [] }));
+      const x = porCfop.get(chave);
+      x.valorContabil = centavos(x.valorContabil + b.valorContabil);
+      somarTributos(x.tributos, b.tributos, x.ordem);
+    }
+    const cfops = [...porCfop.values()].sort((a, b) => a.cfop.localeCompare(b.cfop));
+    for (const x of cfops) x.foraDaBase = tributosForaDaBase(x.tributos);
+    const soma = centavos(cfops.reduce((s, x) => s + x.valorContabil, 0));
+    return {
+      empresa: r.empresa,
+      cnpjEmpresa: r.cnpjEmpresa,
+      periodo: r.periodo,
+      cfops,
+      tipos: r.tipos,
+      total: soma,
+      totalGeral: r.totalGeral,
+      confere: r.totalGeral == null ? null : Math.abs(r.totalGeral - soma) < 0.005,
+    };
+  }
+
+  /**
+   * Faturamento e tributos fora da base dos CFOPs marcados (conjunto de códigos; sem ele, os que o site separou).
+   * Devolve { faturamento, deducoes, quantos }.
+   */
+  function somarSaidas(saidas, marcados) {
+    const entra = (x) => (marcados ? marcados.has(x.cfop) : x.entra);
+    const lista = saidas.cfops.filter(entra);
+    return {
+      faturamento: centavos(lista.reduce((s, x) => s + x.valorContabil, 0)),
+      deducoes: centavos(lista.reduce((s, x) => s + x.foraDaBase, 0)),
+      quantos: lista.length,
     };
   }
 
@@ -347,11 +426,16 @@
     throw new Error('Não reconheci o Demonstrativo de Faturamento: falta o cabeçalho com “Mês” e “Total R$”. Gere o relatório de faturamento no Domínio e salve em Excel.');
   }
 
-  /** Diz qual planilha é: Acompanhamento de Entradas, Demonstrativo de Faturamento ou lista de fornecedores. */
+  /** Diz qual planilha é: Acompanhamento de Entradas ou de Saídas, Demonstrativo de Faturamento ou lista de fornecedores. */
   function identificar(XLSX, dados) {
     const wb = abrir(XLSX, dados);
     try {
       return { tipo: 'entradas', entradas: lerEntradas(XLSX, wb) };
+    } catch (e) {
+      if (!/^Não reconheci o Acompanhamento/.test(e.message)) throw e;
+    }
+    try {
+      return { tipo: 'saidas', saidas: lerSaidas(XLSX, wb) };
     } catch (e) {
       if (!/^Não reconheci o Acompanhamento/.test(e.message)) throw e;
     }
@@ -371,6 +455,20 @@
    * fat: de lerFaturamento; cruz: de cruzar (empresa, CNPJ e período do Acompanhamento de Entradas).
    */
   function conferirFaturamento(fat, cruz) {
+    const avisos = mesmaEmpresa(fat, cruz, 'O Demonstrativo de Faturamento');
+    if (fat.confere === false) avisos.push(`A soma dos meses (${dinheiro(fat.meses.reduce((s, m) => s + m.total, 0))}) é diferente da linha Totais do relatório (${dinheiro(fat.total)}).`);
+    return avisos;
+  }
+
+  /** Os mesmos avisos para o Acompanhamento de Saídas (saidas: de lerSaidas). */
+  function conferirSaidas(saidas, cruz) {
+    const avisos = mesmaEmpresa(saidas, cruz, 'O Acompanhamento de Saídas');
+    if (saidas.confere === false) avisos.push(`A soma dos CFOPs (${dinheiro(saidas.total)}) é diferente do Total Geral do Acompanhamento de Saídas (${dinheiro(saidas.totalGeral)}).`);
+    return avisos;
+  }
+
+  /** Empresa (pelo CNPJ) e período de um relatório comparados aos das entradas. */
+  function mesmaEmpresa(fat, cruz, nome) {
     const avisos = [];
     const cnpj = (t) => {
       const x = N.tratarCnpj(t);
@@ -380,16 +478,15 @@
     const b = cnpj(cruz.cnpjEmpresa);
     if (a && b && a !== b) {
       avisos.push(
-        `O Demonstrativo de Faturamento é de outra empresa: ${fat.empresa || 'sem nome'} (CNPJ ${N.formatarCnpj(a)}). ` +
+        `${nome} é de outra empresa: ${fat.empresa || 'sem nome'} (CNPJ ${N.formatarCnpj(a)}). ` +
           `As entradas são de ${cruz.empresa || 'outra empresa'} (CNPJ ${N.formatarCnpj(b)}).`
       );
     }
     const pf = datasDoPeriodo(fat.periodo);
     const pe = datasDoPeriodo(cruz.periodo);
     if (pf.length && pe.length && (pf[0] !== pe[0] || pf[pf.length - 1] !== pe[pe.length - 1])) {
-      avisos.push(`O período do faturamento (${fat.periodo}) é diferente do das entradas (${cruz.periodo}).`);
+      avisos.push(`O período ${nome === 'O Acompanhamento de Saídas' ? 'das saídas' : 'do faturamento'} (${fat.periodo}) é diferente do das entradas (${cruz.periodo}).`);
     }
-    if (fat.confere === false) avisos.push(`A soma dos meses (${dinheiro(fat.meses.reduce((s, m) => s + m.total, 0))}) é diferente da linha Totais do relatório (${dinheiro(fat.total)}).`);
     return avisos;
   }
 
@@ -577,7 +674,6 @@
    *   no Simples (art. 47, § 9º), que depende da faixa de cada fornecedor e por isso entra como um % da compra.
    */
   const ALIQUOTA_2027 = 10.5;
-  const FORA_DA_BASE = /^(ICMS|IPI|ISS|PIS|COFINS)/;
   const CREDITO = { 'NAO E SIMPLES NACIONAL': 'integral', 'SIMPLES NACIONAL COM IBS E CBS': 'integral', 'SIMPLES NACIONAL PURO': 'simples' };
   const COM_CNPJ = 'Com CNPJ no relatório';
 
@@ -586,9 +682,7 @@
 
   /** Valor da compra sem os tributos que não entram na base da CBS e do IBS. */
   function baseCbsIbs(l) {
-    let fora = 0;
-    for (const tipo of Object.keys(l.tributos || {})) if (FORA_DA_BASE.test(N.normalizarCabecalho(tipo))) fora += l.tributos[tipo].valor;
-    return centavos(Math.max(0, l.valorContabil - fora));
+    return centavos(Math.max(0, l.valorContabil - tributosForaDaBase(l.tributos)));
   }
 
   function somarGrupo(g, itens) {
@@ -620,7 +714,7 @@
 
   /**
    * Imposto do período: débito sobre o faturamento menos o crédito das compras.
-   * p: { faturamento, deducoes (ICMS e IPI das vendas, que saem da base), aliquota em % }. Saldo negativo = crédito que sobra.
+   * p: { faturamento, deducoes (ICMS, IPI e ISS das vendas, que saem da base), aliquota em % }. Saldo negativo = crédito que sobra.
    */
   function apurar(credito, p) {
     const faturamento = p.faturamento || 0;
@@ -725,7 +819,13 @@
     const c = (col, r, v, s) => P.celula(pasta, col, r, v, s);
     const lugar = imp.lugar;
     const partes = [cruz.empresa, cruz.cnpjEmpresa ? `CNPJ ${N.formatarCnpj(N.tratarCnpj(cruz.cnpjEmpresa).cnpj) || cruz.cnpjEmpresa}` : '', cruz.periodo ? `Período: ${cruz.periodo}` : '', `Gerado em ${info.data}`].filter(Boolean);
-    const arquivos = [info.arquivoFornecedores && `Fornecedores: ${info.arquivoFornecedores}`, info.arquivoEntradas && `Entradas: ${info.arquivoEntradas}`].filter(Boolean).join('  ·  ');
+    const arquivos = [
+      info.arquivoFornecedores && `Fornecedores: ${info.arquivoFornecedores}`,
+      info.arquivoEntradas && `Entradas: ${info.arquivoEntradas}`,
+      info.arquivoSaidas && `Saídas: ${info.arquivoSaidas}`,
+    ]
+      .filter(Boolean)
+      .join('  ·  ');
     let aviso;
     let estiloAviso = E.suave;
     if (cruz.confere === true) aviso = `O total confere com o Total Geral do Acompanhamento de Entradas.`;
@@ -768,11 +868,29 @@
     const conta = apurar(imp.cred.total.credito, { faturamento: p.faturamento || 0, deducoes: p.deducoes || 0, aliquota: p.aliquota });
     const D = (r) => `D${r}`;
     const item = (r, rotulo, v, s, sRotulo) => P.linhaXml(r, [c(1, r, rotulo, sRotulo || E.quebra), c(3, r, v, s)], 20);
+    // Com o Acompanhamento de Saídas (e os campos iguais à soma dos CFOPs marcados), o faturamento e as deduções
+    // são fórmulas: somam os CFOPs com "Sim" na aba Saídas por CFOP.
+    const sai = imp.saidas;
+    const somaSaidas = (col, v) => ({ f: `SUMIFS(${TABELA_SAIDAS}[${col}],${TABELA_SAIDAS}[${ENTRA}],"Sim")`, v });
+    const valorFat = sai && sai.formulas ? somaSaidas('Valor contábil', p.faturamento) : temFaturamento ? p.faturamento : null;
+    const valorDed = sai && sai.formulas ? somaSaidas(FORA_BASE, p.deducoes || 0) : p.deducoes || null;
     linhas.push(
       P.linhaXml(lugar.imposto, [c(1, lugar.imposto, 'CBS e IBS do período (estimativa com as regras de 2027)', E.subtitulo)]),
-      P.linhaXml(lugar.imposto + 1, [c(1, lugar.imposto + 1, 'Pode mudar os quatro primeiros valores: o resto da conta e o crédito da aba Movimentação se refazem sozinhos.', E.suave)]),
-      item(lugar.faturamento, `Faturamento do período${cruz.periodo ? ` (${cruz.periodo})` : ''}`, temFaturamento ? p.faturamento : null, E.dinheiro),
-      item(lugar.deducoes, 'ICMS e IPI das vendas (saem da base)', p.deducoes || null, E.dinheiro),
+      P.linhaXml(
+        lugar.imposto + 1,
+        [
+          c(
+            1,
+            lugar.imposto + 1,
+            sai && sai.formulas
+              ? 'O faturamento e o ICMS somam os CFOPs com “Sim” na aba Saídas por CFOP. Pode trocar o Sim e o Não, ou os valores abaixo: a conta se refaz sozinha.'
+              : 'Pode mudar os quatro primeiros valores: o resto da conta e o crédito da aba Movimentação se refazem sozinhos.',
+            E.suave
+          ),
+        ]
+      ),
+      item(lugar.faturamento, `Faturamento do período${cruz.periodo ? ` (${cruz.periodo})` : ''}`, valorFat, E.dinheiro),
+      item(lugar.deducoes, 'ICMS, IPI e ISS das vendas (saem da base)', valorDed, E.dinheiro),
       item(lugar.aliquota, 'Alíquota de CBS e IBS', p.aliquota / 100, E.porcento),
       item(lugar.simples, 'Crédito nas compras do Simples puro (% da compra)', (p.simples || 0) / 100, E.porcento),
       item(
@@ -788,6 +906,7 @@
 
     const notas = [
       'Movimentação: uma linha por fornecedor com compras no período, com a classificação do relatório de fornecedores e os valores do Acompanhamento de Entradas.',
+      ...(sai ? ['Saídas por CFOP: um CFOP por linha do Acompanhamento de Saídas. Entram no faturamento as vendas e os serviços; exportação (sem CBS e IBS), transferência, devolução de compra e remessas ficam de fora.'] : []),
       `${SEM_CNPJ}: nomes do Acompanhamento de Entradas que não estão no relatório de fornecedores (pessoas físicas, ou CNPJs que não foram consultados).`,
       'O Acompanhamento de Entradas não mostra o CNPJ: o cruzamento é pelo nome. Quando o mesmo nome tem mais de um CNPJ, eles ficam numa linha só, com os valores somados e os CNPJs na “Observação do cruzamento”.',
       ...NOTAS_CBS_IBS,
@@ -798,10 +917,42 @@
     P.adicionarAba(pasta, { nome: 'Resumo', cor: P.VERDE, semGrade: true, linhas, larguras: [2, 50, 14, 18, 13, 20] });
   }
 
+  const TABELA_SAIDAS = 'SaidasCfop';
+  const ENTRA = 'Entra no faturamento';
+  const FORA_BASE = 'Fora da base';
+  const SITUACAO = { faturamento: 'Faturamento', exportacao: 'Exportação', fora: 'Não é faturamento' };
+
+  /** Aba Saídas por CFOP: cada CFOP do Acompanhamento de Saídas, se entra no faturamento e os tributos dele. */
+  function abaSaidas(P, pasta, saidas, marcados) {
+    const E = P.E;
+    const tipos = saidas.tipos.filter((t) => saidas.cfops.some((x) => x.tributos[t]));
+    const doTipo = (x, t, m) => (x.tributos[t] ? x.tributos[t][m] : 0);
+    const colunas = semRepetir(
+      [
+        { t: 'CFOP', v: (x) => x.cfop, w: 9, s: E.texto },
+        { t: 'Operação', v: (x) => x.nome, w: 52 },
+        { t: 'Situação', v: (x) => SITUACAO[x.grupo] || x.grupo, w: 18 },
+        { t: ENTRA, v: (x) => (marcados.has(x.cfop) ? 'Sim' : 'Não'), w: 14 },
+        { t: 'Valor contábil', v: (x) => x.valorContabil, w: 17, s: E.dinheiro },
+      ]
+        .concat(tipos.flatMap((t) => [
+          { t: `${t} – Base de cálculo`, v: (x) => doTipo(x, t, 'base'), w: 17, s: E.dinheiro },
+          { t: `${t} – Valor`, v: (x) => doTipo(x, t, 'valor'), w: 16, s: E.dinheiro },
+        ]))
+        .concat([
+          { t: FORA_BASE, v: (x) => x.foraDaBase, w: 16, s: E.dinheiro },
+          { t: BASE, v: (x) => centavos(x.valorContabil - x.foraDaBase), w: 17, s: E.dinheiro },
+          { t: 'Observação', v: (x) => x.motivo, w: 50 },
+        ])
+    );
+    abaTabela(P, pasta, { nome: 'Saídas por CFOP', tabela: TABELA_SAIDAS, cor: P.VERDE, colunas, dados: saidas.cfops, vazio: 'O Acompanhamento de Saídas não tem CFOPs.' });
+  }
+
   /** Como a conta da CBS e do IBS é feita: vai no Resumo da planilha e na tela. */
   const NOTAS_CBS_IBS = [
     'Alíquota de 10,5% em 2027: CBS de 10,4% (a referência de 10,5% fixada pela Resolução do Senado nº 61/2026, menos 0,1 ponto em 2027 e 2028) mais IBS de 0,1%.',
     'Base da CBS e do IBS: valor da nota sem ICMS, IPI e ISS, que não entram na base (LC 214/2025, art. 12, § 2º). Vale para as compras e para as vendas.',
+    'Faturamento pelo Acompanhamento de Saídas: entram só os CFOPs de venda e de serviço. Exportação não tem CBS nem IBS; transferência, devolução de compra, remessa e venda de ativo não são faturamento.',
     'Crédito integral (base × alíquota): Não é Simples Nacional e Simples Nacional com IBS e CBS, que pagam pelo regime regular.',
     'Simples Nacional puro: o crédito é só o que o fornecedor deve de CBS e IBS no DAS (LC 214/2025, art. 47, § 9º), que muda com a faixa de cada um; entra o % informado.',
     `A conferir e ${SEM_CNPJ}: ficam sem crédito na conta.`,
@@ -814,8 +965,8 @@
   }
 
   /**
-   * info: { data, arquivoFornecedores, arquivoEntradas, imposto: { faturamento, deducoes (R$, ou null), aliquota, simples (%) } }.
-   * Devolve os bytes do .xlsx.
+   * info: { data, arquivoFornecedores, arquivoEntradas, arquivoSaidas, imposto: { faturamento, deducoes (R$, ou null), aliquota,
+   * simples (%) }, saidas: { dados (de lerSaidas), marcados (Set de CFOPs) } ou null }. Devolve os bytes do .xlsx.
    */
   async function gerar(JSZip, cruz, info) {
     const P = R.planilha;
@@ -826,8 +977,16 @@
     const doItem = new Map();
     for (const g of cred.grupos) for (const x of g.itens) doItem.set(x.linha, x);
     const classesCom = (regra) => cred.grupos.filter((g) => !g.semCnpj && g.regra === regra).map((g) => g.classe);
+    // Os valores do Resumo viram fórmulas sobre a aba Saídas por CFOP se forem a soma dos CFOPs marcados.
+    let saidas = null;
+    if (info.saidas && info.saidas.dados) {
+      const t = somarSaidas(info.saidas.dados, info.saidas.marcados);
+      const formulas = t.quantos > 0 && p.faturamento != null && Math.abs(p.faturamento - t.faturamento) < 0.005 && Math.abs((p.deducoes || 0) - t.deducoes) < 0.005;
+      saidas = { dados: info.saidas.dados, marcados: info.saidas.marcados, formulas };
+    }
     const imp = {
       imp: p,
+      saidas,
       cred,
       lugar,
       doItem,
@@ -851,6 +1010,7 @@
         .concat([{ t: 'Observação', v: (l) => l.nota, w: 70 }])
     );
     abaTabela(P, pasta, { nome: SEM_CNPJ.slice(0, 31), tabela: 'SemCnpj', colunas: colunasSem, dados: cruz.semCnpj, vazio: 'Todos os nomes do Acompanhamento de Entradas estão no relatório de fornecedores.' });
+    if (saidas) abaSaidas(P, pasta, saidas.dados, saidas.marcados);
     return P.empacotar(JSZip, pasta);
   }
 
@@ -865,7 +1025,10 @@
     lerEntradas,
     lerFornecedores,
     lerFaturamento,
+    lerSaidas,
+    somarSaidas,
     conferirFaturamento,
+    conferirSaidas,
     identificar,
     cruzar,
     regraCredito,

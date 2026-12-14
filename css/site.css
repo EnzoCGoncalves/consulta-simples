@@ -194,8 +194,9 @@ tr.destaque td { background: var(--linha-ativa); }
 .rel-grupo:disabled { opacity: .5; cursor: not-allowed; }
 .rel-grupo:focus-visible { outline: 3px solid color-mix(in srgb, var(--primaria) 45%, transparent); outline-offset: 2px; }
 
-/* Entradas e Faturamento (movimentacao.html): dois quadros de envio lado a lado. */
-.zonas { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+/* Entradas e Faturamento (movimentacao.html): quatro quadros de envio, dois por linha (ou um, na tela estreita). */
+.zonas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 700px) { .zonas { grid-template-columns: 1fr; } }
 .zona.pronta { border-style: solid; border-color: var(--sim); }
 .arquivo-status { margin: 8px 0 0; font-size: .9rem; color: var(--suave); min-height: 1.4em; overflow-wrap: anywhere; }
 .arquivo-status[data-tipo="ok"] { color: var(--sim); font-weight: 600; }
@@ -227,6 +228,23 @@ td.valor { min-width: 0; }
 .apuracao-nota { margin: 0; padding: 8px 14px 10px; color: var(--suave); font-size: .9rem; min-height: 1.5em; }
 .notas { margin: 8px 0 0; padding-left: 20px; color: var(--suave); font-size: .9rem; }
 .notas li + li { margin-top: 4px; }
+
+/* Entradas e Faturamento: CFOPs do Acompanhamento de Saídas (marcado = entra no faturamento) */
+.cfop-bloco { margin: 14px 0 6px; }
+.cfop-bloco h3 { margin: 0 0 2px; font-size: 1rem; }
+.cfop-bloco .tabela-rolagem { max-height: 50vh; }
+table.cfop-tabela td { min-width: 0; vertical-align: middle; }
+table.cfop-tabela tbody th, table.cfop-tabela tfoot th { position: static; z-index: auto; box-shadow: none; vertical-align: middle; }
+table.cfop-tabela tbody th { font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.cfop-tabela td:first-child { width: 2.4em; text-align: center; }
+table.cfop-tabela input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--primaria); cursor: pointer; vertical-align: middle; }
+table.cfop-tabela label { cursor: pointer; }
+.cfop-nome { display: block; }
+.cfop-motivo { display: block; color: var(--suave); font-size: .8rem; }
+table.cfop-tabela tr.desmarcado > * { color: var(--suave); }
+table.cfop-tabela tr.desmarcado .cfop-nome { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--suave) 60%, transparent); }
+table.cfop-tabela tfoot > tr > * { color: var(--suave); font-weight: 600; }
+table.cfop-tabela tfoot tr.cfop-entram > * { background: var(--sim-fundo); color: var(--sim); font-weight: 700; border-top: 2px solid var(--borda); }
 
 /* Entradas e Faturamento: tabela dinâmica (passo 3), grupo com + que abre os fornecedores */
 .dinamica-barra { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 16px; margin: 12px 0 10px; }

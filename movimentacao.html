@@ -21,7 +21,7 @@
         <div id="sessao" class="sessao" hidden></div>
       </div>
       <h1>Entradas e Faturamento</h1>
-      <p>Junte o relatório de fornecedores com o Acompanhamento de Entradas do Domínio. Sai uma tabela dinâmica com as compras de cada fornecedor e o crédito de CBS e IBS que elas dão. Com o faturamento (digitado ou do Demonstrativo de Faturamento do Domínio), o site mostra quanto fica para pagar.</p>
+      <p>Junte o relatório de fornecedores com o Acompanhamento de Entradas do Domínio. Sai uma tabela dinâmica com as compras de cada fornecedor e o crédito de CBS e IBS que elas dão. Com o Acompanhamento de Saídas, o site separa os CFOPs de faturamento, tira o ICMS da base e mostra quanto fica para pagar.</p>
     </div>
   </header>
 
@@ -52,13 +52,24 @@
           <p id="statusEnt" class="arquivo-status" aria-live="polite"></p>
         </div>
         <div>
+          <label id="zonaSai" class="zona" for="arquivoSai">
+            <input id="arquivoSai" class="oculto" type="file" multiple accept=".xls,.xlsx,.xlsm,application/vnd.ms-excel">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 17v-6"/><path d="m9.5 13.5 2.5-2.5 2.5 2.5"/>
+            </svg>
+            <span class="zona-titulo">Acompanhamento de Saídas</span>
+            <span class="zona-sub">Relatório resumido do Domínio, agrupado por CFOP (.xls). Preenche o faturamento e o ICMS</span>
+          </label>
+          <p id="statusSai" class="arquivo-status" aria-live="polite"></p>
+        </div>
+        <div>
           <label id="zonaFat" class="zona" for="arquivoFat">
             <input id="arquivoFat" class="oculto" type="file" multiple accept=".xls,.xlsx,.xlsm,application/vnd.ms-excel">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 17v-6"/><path d="m9.5 13.5 2.5-2.5 2.5 2.5"/>
             </svg>
             <span class="zona-titulo">Demonstrativo de Faturamento</span>
-            <span class="zona-sub">Opcional: relatório de faturamento do Domínio (.xls). Preenche o faturamento sozinho</span>
+            <span class="zona-sub">Opcional: o faturamento mês a mês, para o gráfico do Painel Tributário</span>
           </label>
           <p id="statusFat" class="arquivo-status" aria-live="polite"></p>
         </div>
@@ -72,15 +83,34 @@
 
     <section id="cartaoImposto" class="cartao" aria-labelledby="t2" hidden>
       <h2 id="t2"><span class="passo" aria-hidden="true">2</span> Faturamento e CBS/IBS</h2>
-      <p class="dica" style="margin:0">Informe o faturamento do mesmo período das entradas<span id="periodo"></span>. A conta segue as regras de 2027 e usa o crédito das compras da tabela abaixo.</p>
+      <p class="dica" style="margin:0">Informe o faturamento do mesmo período das entradas<span id="periodo"></span>, ou envie o Acompanhamento de Saídas. A conta segue as regras de 2027 e usa o crédito das compras da tabela abaixo.</p>
+      <div id="blocoCfop" class="cfop-bloco" hidden>
+        <h3 id="tCfop">CFOPs das saídas</h3>
+        <p class="dica" style="margin:0 0 8px">Os marcados entram no faturamento. O site já marcou as vendas e os serviços; exportação, transferência, devolução de compra e remessas ficam de fora. Dá para mudar.</p>
+        <div class="tabela-rolagem" tabindex="0" role="region" aria-labelledby="tCfop">
+          <table class="cfop-tabela">
+            <thead>
+              <tr>
+                <th scope="col"><span class="oculto">Entra no faturamento</span></th>
+                <th scope="col">CFOP</th>
+                <th scope="col">Operação</th>
+                <th scope="col" class="valor">Valor contábil</th>
+                <th scope="col" class="valor">ICMS, IPI e ISS</th>
+              </tr>
+            </thead>
+            <tbody id="corpoCfop"></tbody>
+            <tfoot id="rodapeCfop"></tfoot>
+          </table>
+        </div>
+      </div>
       <div class="form-linha form-imposto">
         <label class="campo campo-faturamento">Faturamento do período (R$)
           <input id="faturamento" type="text" inputmode="decimal" autocomplete="off" placeholder="Ex.: 1.250.000,00">
           <span id="dicaFaturamento" class="campo-dica">Valor das vendas e serviços do período</span>
         </label>
-        <label class="campo campo-faturamento">ICMS e IPI das vendas (R$)
+        <label class="campo campo-faturamento">ICMS, IPI e ISS das vendas (R$)
           <input id="deducoes" type="text" inputmode="decimal" autocomplete="off" placeholder="Se souber">
-          <span class="campo-dica">Saem da base da CBS e do IBS</span>
+          <span id="dicaDeducoes" class="campo-dica">Saem da base da CBS e do IBS</span>
         </label>
         <label class="campo campo-pct">Alíquota de CBS e IBS (%)
           <input id="aliquota" type="text" inputmode="decimal" autocomplete="off" value="10,5">
@@ -168,6 +198,7 @@
           crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <script src="js/nucleo.js"></script>
   <script src="js/relatorio.js"></script>
+  <script src="js/cfop.js"></script>
   <script src="js/entradas.js"></script>
   <script src="js/movimentacao.js"></script>
 </body>

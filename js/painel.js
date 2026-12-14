@@ -30,6 +30,10 @@
     top: $('top'),
     subTop: $('subTop'),
     legendaTop: $('legendaTop'),
+    cartaoCfop: $('cartaoCfop'),
+    subCfop: $('subCfop'),
+    legendaCfop: $('legendaCfop'),
+    cfops: $('cfops'),
     cartaoMeses: $('cartaoMeses'),
     subMeses: $('subMeses'),
     tabelaMeses: $('tabelaMeses'),
@@ -214,7 +218,7 @@
     }
     const ranking = itens.slice().sort((a, b) => b.compras - a.compras);
     ranking.forEach((x, i) => (x.posicao = i + 1));
-    return { p, conta, grupos, itens, ranking, total: cred.total, cruz: d.cruz, fat: d.faturamento || null };
+    return { p, conta, grupos, itens, ranking, total: cred.total, cruz: d.cruz, fat: d.faturamento || null, saidas: d.saidas || null };
   }
 
   // ------------------------------------------------------------ dica (tooltip)
@@ -314,6 +318,7 @@
     mostrarCobre();
     mostrarGrupos();
     mostrarTop();
+    mostrarCfops();
     mostrarMeses();
     if (animar) animarEm(el.conteudo);
   }
@@ -328,7 +333,9 @@
 
   function mostrarAvisos() {
     const m = estado.modelo;
-    const avisos = m.fat ? E.conferirFaturamento(m.fat, m.cruz).map((a) => `Atenção: ${a.charAt(0).toLowerCase()}${a.slice(1)}`) : [];
+    const avisos = (m.saidas ? E.conferirSaidas(m.saidas, m.cruz) : [])
+      .concat(m.fat ? E.conferirFaturamento(m.fat, m.cruz) : [])
+      .map((a) => `Atenção: ${a.charAt(0).toLowerCase()}${a.slice(1)}`);
     el.aviso.textContent = avisos.join('\n');
     el.aviso.hidden = !avisos.length;
   }
@@ -367,13 +374,13 @@
         icone: ICONE.faturamento,
         rotulo: 'Faturamento',
         valor: c ? c.faturamento : null,
-        pe: c ? (c.deducoes ? `Menos ${dinheiro(c.deducoes)} de ICMS e IPI` : periodo || 'No período') : informar(),
+        pe: c ? (c.deducoes ? `Menos ${dinheiro(c.deducoes)} de ICMS, IPI e ISS` : periodo || 'No período') : informar(),
       },
       {
         icone: ICONE.imposto,
         rotulo: 'Imposto (CBS e IBS)',
         valor: c ? c.debito : null,
-        pe: c ? `${aliq}% do faturamento${c.deducoes ? ' sem ICMS e IPI' : ''}` : `${aliq}% do faturamento`,
+        pe: c && c.deducoes ? `${aliq}% de ${compacto(c.baseVendas)} (sem ICMS, IPI e ISS)` : `${aliq}% do faturamento`,
       },
       {
         icone: ICONE.credito,
@@ -579,6 +586,58 @@
     );
   }
 
+  // ------------------------------------------------------------ de onde vem o faturamento (Acompanhamento de Saídas)
+
+  const ENTRA = { grupo: 'entra', cor: 'entra', curto: 'Entra no faturamento' };
+  const FICA_FORA = { grupo: 'fora', cor: 'fora', curto: 'Fica fora' };
+
+  function mostrarCfops() {
+    const s = estado.modelo.saidas;
+    el.cartaoCfop.hidden = !s || !s.cfops || !s.cfops.length;
+    if (el.cartaoCfop.hidden) return;
+    const marcados = new Set(s.marcados || s.cfops.filter((x) => x.entra).map((x) => x.cfop));
+    const lista = s.cfops
+      .map((x) => Object.assign({}, x, { lado: marcados.has(x.cfop) ? ENTRA : FICA_FORA }))
+      .sort((a, b) => Math.abs(b.valorContabil) - Math.abs(a.valorContabil));
+    const entram = lista.filter((x) => x.lado === ENTRA);
+    const fat = entram.reduce((a, x) => a + x.valorContabil, 0);
+    const fora = entram.reduce((a, x) => a + x.foraDaBase, 0);
+    const n = lista.length;
+    el.subCfop.textContent =
+      `Do Acompanhamento de Saídas: ${plural(n, 'CFOP', 'CFOPs')}, ${entram.length === n ? (n === 1 ? 'que entra' : 'todos entram') : `${numero(entram.length)} ${entram.length === 1 ? 'entra' : 'entram'}`} no faturamento ` +
+      `(${dinheiro(fat)}), com ${dinheiro(fora)} de ICMS, IPI e ISS que saem da base.`;
+    const lados = [ENTRA, FICA_FORA].filter((l) => lista.some((x) => x.lado === l));
+    el.legendaCfop.replaceChildren(...(lados.length > 1 ? lados.map((l) => criar('span', null, [amostra(l), l.curto])) : []));
+    el.legendaCfop.hidden = lados.length < 2;
+    const maior = Math.abs(lista[0].valorContabil) || 1;
+    el.cfops.replaceChildren(
+      criar(
+        'div',
+        { class: 'barras' },
+        lista.map((x, i) =>
+          comDica(
+            criar('div', { class: 'barra-linha', tabindex: '0', role: 'img', 'aria-label': `CFOP ${x.cfop}, ${x.nome}: ${dinheiro(x.valorContabil)}. ${x.lado.curto}` }, [
+              criar('span', { class: 'barra-nome', text: `${x.cfop} · ${x.nome}` }),
+              criar('span', { class: 'barra-trilha' }, [
+                criar('span', { class: `barra c-${x.lado.cor} anima-x`, style: { '--f': Math.abs(x.valorContabil) / maior, '--atraso': `${(0.3 + 0.06 * i).toFixed(2)}s` } }),
+                criar('span', { class: 'barra-valor', text: compacto(x.valorContabil) }),
+              ]),
+            ]),
+            {
+              nome: `CFOP ${x.cfop}: ${x.nome}`,
+              valor: dinheiro(x.valorContabil),
+              linhas: [
+                [x.lado.curto, '', x.lado],
+                ['ICMS, IPI e ISS', dinheiro(x.foraDaBase)],
+                ['Base da CBS e do IBS', dinheiro(x.valorContabil - x.foraDaBase)],
+              ].concat(x.motivo ? [[x.motivo, '']] : []),
+            }
+          )
+        )
+      )
+    );
+  }
+
   // ------------------------------------------------------------ faturamento por mês (Demonstrativo de Faturamento)
 
   const MES_CURTO = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
@@ -616,7 +675,7 @@
     const digitado = usado != null && Math.abs(usado - f.total) >= 0.005;
     el.subMeses.textContent =
       `Do Demonstrativo de Faturamento: total de ${dinheiro(f.total)}, em média ${dinheiro(media)} por mês.` +
-      (digitado ? ` Na conta do imposto entrou o faturamento digitado, ${dinheiro(usado)}.` : '');
+      (digitado ? ` Na conta do imposto entrou o faturamento ${m.saidas ? 'do Acompanhamento de Saídas' : 'digitado'}, ${dinheiro(usado)}.` : '');
 
     const anos = new Set(meses.map((x) => x.ano).filter(Boolean));
     const curto = (x) => (anos.size > 1 && x.ano ? `${MES_CURTO[x.numero - 1]}/${String(x.ano).slice(-2)}` : MES_CURTO[x.numero - 1]);

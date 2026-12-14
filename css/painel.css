@@ -42,6 +42,8 @@
 .c-conferir { --cor: var(--cor-conferir); }
 .c-outros { --cor: var(--cor-outros); }
 .c-fat { --cor: var(--cor-fat); }
+.c-entra { --cor: var(--primaria); }
+.c-fora { --cor: var(--cor-outros); }
 
 /* ------------------------------------------------------------ página */
 .conteudo-largo { max-width: 1360px; }
@@ -167,6 +169,7 @@
   margin: 0 -6px; padding: 6px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
 .barra-linha:hover, .barra-linha:focus-visible { background: var(--fundo); }
+.barra-linha:not(button) { cursor: default; }
 .barra-linha:focus-visible { outline: 3px solid color-mix(in srgb, var(--primaria) 45%, transparent); outline-offset: 0; }
 .barra-nome { overflow: hidden; font-size: .88rem; text-overflow: ellipsis; white-space: nowrap; }
 .barra-trilha { display: flex; align-items: center; gap: 8px; min-width: 0; }
