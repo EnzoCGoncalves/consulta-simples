@@ -13,6 +13,7 @@
     'consulta.html': 'index.html',
     'fornecedores.html': 'index.html', // a aba Fornecedores saiu: vai para a Consulta em lote
     'movimentacao.html': 'index.html#movimentacao',
+    'painel.html': 'index.html#painel',
     'admin.html': 'index.html#admin',
   };
 

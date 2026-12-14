@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="pt-BR" class="carregando" data-exigir="usuario">
+<head>
+  <meta charset="utf-8">
+  <script src="js/abas.js"></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <title>Painel Tributário – Consulta Simples em Lote</title>
+  <link rel="stylesheet" href="css/site.css">
+  <link rel="stylesheet" href="css/painel.css">
+</head>
+<body class="pagina-painel">
+  <header class="topo">
+    <div class="conteudo conteudo-largo">
+      <div class="barra-topo">
+        <nav class="abas" aria-label="Páginas do site">
+          <a href="consulta.html">Consulta em lote</a>
+          <a href="movimentacao.html">Entradas e Faturamento</a>
+          <a href="painel.html" aria-current="page">Painel Tributário</a>
+        </nav>
+        <div id="sessao" class="sessao" hidden></div>
+      </div>
+      <div class="painel-cab">
+        <div>
+          <h1>Painel Tributário</h1>
+          <p id="sobre" class="painel-sobre">Compras, crédito de CBS e IBS e imposto a pagar, com os dados de Entradas e Faturamento.</p>
+        </div>
+        <div class="acoes">
+          <button id="telaCheia" class="botao pequeno" type="button" aria-pressed="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+            <span>Tela cheia</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="conteudo conteudo-largo painel">
+    <section id="vazio" class="cartao painel-vazio" hidden aria-labelledby="tVazio">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+      <h2 id="tVazio">O painel aparece quando houver dados</h2>
+      <p>Envie o relatório de fornecedores e o Acompanhamento de Entradas na aba Entradas e Faturamento. O painel se monta sozinho e acompanha cada mudança feita lá.</p>
+      <a class="botao principal" href="movimentacao.html">Ir para Entradas e Faturamento</a>
+    </section>
+
+    <div id="conteudoPainel" class="painel-conteudo" hidden>
+      <section class="kpis" aria-label="Resumo do período">
+        <article id="heroi" class="kpi kpi-heroi">
+          <h2 id="heroiRotulo" class="kpi-rotulo"></h2>
+          <p id="heroiValor" class="kpi-heroi-valor"></p>
+          <p id="heroiSub" class="kpi-sub"></p>
+        </article>
+        <div id="kpis" class="kpis-lista"></div>
+      </section>
+
+      <div class="grade-graficos">
+        <section class="cartao grafico" aria-labelledby="tCascata">
+          <div class="grafico-cab">
+            <div>
+              <h2 id="tCascata">Do faturamento ao imposto a pagar</h2>
+              <p class="grafico-sub">O imposto sobre o faturamento menos o crédito de cada grupo de fornecedores.</p>
+            </div>
+            <button class="botao-tabela" type="button" data-alvo="cascata" aria-pressed="false">Ver tabela</button>
+          </div>
+          <div id="cascata" class="grafico-area"></div>
+        </section>
+
+        <section class="cartao grafico" aria-labelledby="tPor100">
+          <div class="grafico-cab">
+            <div>
+              <h2 id="tPor100">Crédito a cada R$ 100 comprados</h2>
+              <p id="subPor100" class="grafico-sub"></p>
+            </div>
+            <button class="botao-tabela" type="button" data-alvo="por100" aria-pressed="false">Ver tabela</button>
+          </div>
+          <div id="por100" class="grafico-area"></div>
+        </section>
+      </div>
+
+      <section class="cartao grafico" aria-labelledby="tComposicao">
+        <div class="grafico-cab">
+          <div>
+            <h2 id="tComposicao">Para onde foram as compras e de onde vem o crédito</h2>
+            <p class="grafico-sub">Cada cor é um grupo de fornecedores. Clique num grupo para ver só os fornecedores dele mais abaixo.</p>
+          </div>
+          <button class="botao-tabela" type="button" data-alvo="composicao" aria-pressed="false">Ver tabela</button>
+        </div>
+        <div id="composicao" class="grafico-area"></div>
+      </section>
+
+      <section id="filtros" class="filtros" aria-label="Filtros dos fornecedores">
+        <div class="filtros-grupos" id="chips" role="group" aria-label="Grupo de fornecedores"></div>
+        <div class="filtros-direita">
+          <label class="campo filtros-busca">
+            <span class="oculto">Procurar fornecedor</span>
+            <input id="busca" type="search" autocomplete="off" placeholder="Procurar fornecedor ou CNPJ">
+          </label>
+          <div class="alternador" role="group" aria-label="Medir por">
+            <button type="button" data-medida="compras" aria-pressed="true">Compras</button>
+            <button type="button" data-medida="credito" aria-pressed="false">Crédito</button>
+          </div>
+        </div>
+      </section>
+
+      <div class="grade-graficos grade-fornecedores">
+        <section class="cartao grafico" aria-labelledby="tTop">
+          <div class="grafico-cab">
+            <div>
+              <h2 id="tTop">Maiores fornecedores</h2>
+              <p id="subTop" class="grafico-sub"></p>
+            </div>
+          </div>
+          <div id="top" class="grafico-area"></div>
+        </section>
+
+        <section class="cartao grafico" aria-labelledby="tMapa">
+          <div class="grafico-cab">
+            <div>
+              <h2 id="tMapa">Mapa dos fornecedores</h2>
+              <p id="subMapa" class="grafico-sub"></p>
+            </div>
+          </div>
+          <div id="mapa" class="grafico-area mapa"></div>
+        </section>
+      </div>
+
+      <section class="cartao" aria-labelledby="tTabela">
+        <div class="grafico-cab">
+          <div>
+            <h2 id="tTabela">Todos os fornecedores</h2>
+            <p id="subTabela" class="grafico-sub"></p>
+          </div>
+        </div>
+        <div class="tabela-rolagem" tabindex="0" aria-label="Todos os fornecedores">
+          <table class="tabela-painel">
+            <thead id="cabTabela"></thead>
+            <tbody id="corpoTabela"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="conteudo conteudo-largo">
+    <p>Estimativa com as regras de 2027 (CBS de 10,4% e IBS de 0,1%). Os dados ficam só no seu navegador.</p>
+  </footer>
+
+  <div id="dica" class="dica-grafico" role="tooltip" hidden></div>
+
+  <dialog id="ficha" class="ficha" aria-labelledby="fichaNome">
+    <div class="ficha-cab">
+      <div>
+        <p id="fichaGrupo" class="ficha-grupo"></p>
+        <h2 id="fichaNome"></h2>
+        <p id="fichaCnpj" class="ficha-cnpj"></p>
+      </div>
+      <button id="fecharFicha" class="botao pequeno" type="button">Fechar</button>
+    </div>
+    <div id="fichaCorpo" class="ficha-corpo"></div>
+  </dialog>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"
+          integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV"
+          crossorigin="anonymous"></script>
+  <script src="js/config.js"></script>
+  <script src="js/sessao.js"></script>
+  <script src="js/nucleo.js"></script>
+  <script src="js/relatorio.js"></script>
+  <script src="js/entradas.js"></script>
+  <script src="js/painel.js"></script>
+</body>
+</html>

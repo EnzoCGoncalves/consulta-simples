@@ -397,3 +397,4 @@ html[data-casca], html[data-casca] body { height: 100%; overflow: hidden; }
   table { font-size: .8rem; }
   td.obs { min-width: 14em; }
 }
+a.botao { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }

@@ -163,6 +163,21 @@
     el.arquivoForn.focus();
   }
 
+  /**
+   * Deixa o cruzamento e os valores da conta para o Painel Tributário (painel.html), pela moldura das abas.
+   * Sem cruzamento, tira o que havia: o painel volta a pedir as planilhas.
+   */
+  function publicarPainel(p) {
+    if (!window.AbaDoSite || !window.AbaDoSite.publicar) return;
+    if (!estado.cruz) return window.AbaDoSite.publicar(CHAVE_PAINEL, null);
+    window.AbaDoSite.publicar(CHAVE_PAINEL, {
+      cruz: estado.cruz,
+      parametros: { faturamento: p.faturamento, deducoes: p.deducoes, aliquota: p.aliquota, simples: p.simples },
+      arquivos: { fornecedores: estado.nomeForn, entradas: estado.nomeEnt },
+      em: Date.now(),
+    });
+  }
+
   function atualizar() {
     el.limpar.hidden = estado.origemForn !== 'arquivo' && !estado.entradas;
     estado.cruz = null;
@@ -170,6 +185,7 @@
     if (!estado.fornecedores || !estado.entradas) {
       el.cartao.hidden = true;
       el.cartaoImposto.hidden = true;
+      publicarPainel();
       return;
     }
     try {
@@ -178,6 +194,7 @@
       mostrarErro(`Não deu para cruzar as planilhas: ${e && e.message ? e.message : e}`);
       el.cartao.hidden = true;
       el.cartaoImposto.hidden = true;
+      publicarPainel();
       return;
     }
     // Arquivos novos: os grupos começam fechados, como na tabela dinâmica do Excel.
@@ -231,6 +248,7 @@
     estado.cred = E.creditos(estado.cruz, p);
     mostrarTabela(p);
     mostrarImposto(p);
+    publicarPainel(p);
   }
 
   function mostrarImposto(p) {
@@ -489,6 +507,7 @@
 
   // O relatório da Consulta em lote: o que já existe ao abrir esta aba e cada mudança depois.
   const CHAVE_CONSULTA = 'relatorio-consulta';
+  const CHAVE_PAINEL = 'painel-tributario';
   window.addEventListener('aba:dado', (e) => {
     if (e.detail === CHAVE_CONSULTA && usarConsulta()) atualizar();
   });
