@@ -2,8 +2,7 @@
  * Página Entradas e Faturamento (movimentacao.html): recebe o relatório de fornecedores e o Acompanhamento de Entradas,
  * mostra o cruzamento numa tabela dinâmica (grupo → fornecedores) com o crédito de CBS e IBS das compras, faz a conta
  * do imposto com o faturamento informado e baixa a planilha. O faturamento pode ser digitado ou vir do Acompanhamento
- * de Saídas (por CFOP: os de faturamento entram, com o ICMS, o IPI e o ISS saindo da base). O Demonstrativo de
- * Faturamento, opcional, dá os meses para o Painel Tributário e só preenche o campo se não houver Saídas.
+ * de Saídas (por CFOP: os de faturamento entram, com o ICMS, o IPI e o ISS saindo da base).
  * A lógica fica em entradas.js e cfop.js; tudo roda no navegador.
  * O relatório de fornecedores vem sozinho da Consulta em lote; um arquivo enviado aqui fica no lugar dele até
  * Limpar arquivos.
@@ -28,9 +27,6 @@
     blocoCfop: $('blocoCfop'),
     corpoCfop: $('corpoCfop'),
     rodapeCfop: $('rodapeCfop'),
-    zonaFat: $('zonaFat'),
-    arquivoFat: $('arquivoFat'),
-    statusFat: $('statusFat'),
     erro: $('erro'),
     limpar: $('limpar'),
     cartaoImposto: $('cartaoImposto'),
@@ -64,17 +60,14 @@
 
   // origemForn: de onde veio o relatório de fornecedores ('consulta' = Consulta em lote, 'arquivo' = enviado aqui).
   // abertos: grupos da tabela dinâmica que estão abertos (pelo nome da classificação).
-  // fat: o Demonstrativo de Faturamento (de Entradas.lerFaturamento), se foi enviado.
   // saidas: o Acompanhamento de Saídas (de Entradas.lerSaidas); marcados: os CFOPs que entram no faturamento.
   const estado = {
     fornecedores: null,
     entradas: null,
     saidas: null,
-    fat: null,
     nomeForn: '',
     nomeEnt: '',
     nomeSai: '',
-    nomeFat: '',
     origemForn: '',
     cruz: null,
     cred: null,
@@ -98,7 +91,6 @@
     fornecedores: { status: 'statusForn', zona: 'zonaForn' },
     entradas: { status: 'statusEnt', zona: 'zonaEnt' },
     saidas: { status: 'statusSai', zona: 'zonaSai' },
-    faturamento: { status: 'statusFat', zona: 'zonaFat' },
   };
   const alvo = (tipo) => el[QUADRO[tipo].status];
   function status(tipo, classe, msg) {
@@ -150,18 +142,6 @@
           const sobre = [x.empresa, x.periodo].filter(Boolean).join(', ');
           const n = x.cfops.length;
           status('saidas', 'ok', `${arquivo.name}: ${sobre ? `${sobre}, ` : ''}${n} ${n === 1 ? 'CFOP' : 'CFOPs'}, ${estado.marcados.size} de faturamento.`);
-        } else if (r.tipo === 'faturamento') {
-          // Sem o Acompanhamento de Saídas, o total do relatório (saídas, serviços e outros) vai para o campo.
-          const x = r.faturamento;
-          estado.fat = x;
-          estado.nomeFat = arquivo.name;
-          if (!estado.saidas) {
-            el.faturamento.value = reais(x.total);
-            el.faturamento.setAttribute('aria-invalid', 'false');
-          }
-          const sobre = [x.empresa, x.periodo].filter(Boolean).join(', ');
-          const n = x.meses.length;
-          status('faturamento', 'ok', `${arquivo.name}: ${sobre ? `${sobre}, ` : ''}${n} ${n === 1 ? 'mês' : 'meses'}, total ${E.dinheiro(x.total)}.`);
         } else {
           const x = r.fornecedores;
           estado.fornecedores = x;
@@ -208,7 +188,7 @@
 
   /** Tira os arquivos enviados, o resultado e o faturamento; o relatório volta a ser o da Consulta em lote, se houver. */
   function limpar() {
-    Object.assign(estado, { fornecedores: null, entradas: null, saidas: null, fat: null, nomeForn: '', nomeEnt: '', nomeSai: '', nomeFat: '', origemForn: '', cruz: null, cred: null });
+    Object.assign(estado, { fornecedores: null, entradas: null, saidas: null, nomeForn: '', nomeEnt: '', nomeSai: '', origemForn: '', cruz: null, cred: null });
     estado.abertos.clear();
     estado.marcados.clear();
     for (const tipo of Object.keys(QUADRO)) status(tipo, '', '');
@@ -235,15 +215,14 @@
     window.AbaDoSite.publicar(CHAVE_PAINEL, {
       cruz: estado.cruz,
       parametros: { faturamento: p.faturamento, deducoes: p.deducoes, aliquota: p.aliquota, simples: p.simples },
-      arquivos: { fornecedores: estado.nomeForn, entradas: estado.nomeEnt, saidas: estado.nomeSai, faturamento: estado.nomeFat },
-      faturamento: estado.fat, // meses do Demonstrativo de Faturamento, para o gráfico mês a mês
+      arquivos: { fornecedores: estado.nomeForn, entradas: estado.nomeEnt, saidas: estado.nomeSai },
       saidas: estado.saidas ? Object.assign({}, estado.saidas, { marcados: [...estado.marcados] }) : null,
       em: Date.now(),
     });
   }
 
   function atualizar() {
-    el.limpar.hidden = estado.origemForn !== 'arquivo' && !estado.entradas && !estado.saidas && !estado.fat;
+    el.limpar.hidden = estado.origemForn !== 'arquivo' && !estado.entradas && !estado.saidas;
     estado.cruz = null;
     estado.cred = null;
     if (!estado.fornecedores || !estado.entradas) {
@@ -333,7 +312,6 @@
   /** De onde vieram o faturamento e as deduções dos campos e os avisos de empresa ou período diferentes dos das entradas. */
   function mostrarFaturamentoArquivo(p) {
     const s = estado.saidas;
-    const f = estado.fat;
     el.dicaFaturamento.textContent = DICA_FATURAMENTO;
     el.dicaDeducoes.textContent = DICA_DEDUCOES;
     if (s) {
@@ -343,16 +321,8 @@
         ? `Soma ${n === 1 ? 'do CFOP marcado' : `dos ${n} CFOPs marcados`} nas saídas`
         : `Digitado; os CFOPs marcados dão ${E.dinheiro(t.faturamento)}`;
       el.dicaDeducoes.textContent = igual(p.deducoes, t.deducoes) ? 'Dos CFOPs marcados; saem da base' : `Digitado; os CFOPs marcados dão ${E.dinheiro(t.deducoes)}`;
-    } else if (f) {
-      const n = f.meses.length;
-      el.dicaFaturamento.textContent =
-        p.faturamento != null && igual(p.faturamento, f.total)
-          ? `Total do Demonstrativo de Faturamento (${n} ${n === 1 ? 'mês' : 'meses'})`
-          : `Digitado; o Demonstrativo de Faturamento dá ${E.dinheiro(f.total)}`;
     }
-    const avisos = (s && estado.cruz ? E.conferirSaidas(s, estado.cruz) : [])
-      .concat(f && estado.cruz ? E.conferirFaturamento(f, estado.cruz) : [])
-      .map((a) => `Atenção: ${a.charAt(0).toLowerCase()}${a.slice(1)}`);
+    const avisos = (s && estado.cruz ? E.conferirSaidas(s, estado.cruz) : []).map((a) => `Atenção: ${a.charAt(0).toLowerCase()}${a.slice(1)}`);
     el.avisoFaturamento.textContent = avisos.join('\n');
     el.avisoFaturamento.hidden = !avisos.length;
   }
@@ -645,7 +615,6 @@
     [el.zonaForn, el.arquivoForn, 'fornecedores'],
     [el.zonaEnt, el.arquivoEnt, 'entradas'],
     [el.zonaSai, el.arquivoSai, 'saidas'],
-    [el.zonaFat, el.arquivoFat, 'faturamento'],
   ]) {
     let profundidade = 0;
     zona.addEventListener('dragenter', (e) => {

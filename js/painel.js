@@ -1,7 +1,8 @@
 /*
  * Painel Tributário: os números de Entradas e Faturamento num painel simples, para entender e apresentar em tela cheia.
  * Cada bloco responde uma pergunta: quanto vou pagar (a conta), quanto o crédito ajuda (o medidor), de quem eu compro
- * (os tipos de fornecedor, que abrem como a tabela dinâmica), quem são os maiores e como foi o faturamento mês a mês.
+ * (os tipos de fornecedor, que abrem como a tabela dinâmica), quem são os maiores e de onde vem o faturamento (os CFOPs das
+ * saídas, quando o Acompanhamento de Saídas foi enviado).
  * Não lê arquivo nenhum: recebe da aba Entradas e Faturamento (AbaDoSite, chave 'painel-tributario') o cruzamento das
  * compras com os fornecedores e o que foi digitado lá, e se refaz a cada mudança. A conta é a mesma da tabela dinâmica
  * e da planilha (Entradas.creditos e Entradas.apurar).
@@ -34,10 +35,6 @@
     subCfop: $('subCfop'),
     legendaCfop: $('legendaCfop'),
     cfops: $('cfops'),
-    cartaoMeses: $('cartaoMeses'),
-    subMeses: $('subMeses'),
-    tabelaMeses: $('tabelaMeses'),
-    meses: $('meses'),
     dica: $('dica'),
     ficha: $('ficha'),
     fichaGrupo: $('fichaGrupo'),
@@ -53,7 +50,6 @@
     modelo: null,
     abertos: new Set(), // tipos de fornecedor abertos (pela classe), para continuarem abertos quando a conta mudar
     mostrando: {}, // quantos fornecedores cada tipo aberto mostra
-    tabelaMeses: false,
     pendente: false,
   };
 
@@ -66,7 +62,6 @@
   const dinheiro = (v) => E.dinheiro(v);
   const porcento = (v) => (v > 0 && v < 0.0005 ? '< 0,1%' : `${numero(v * 100, 1)}%`);
   const parte = (v, total) => (total > 0 ? v / total : 0);
-  const centavos = (v) => Math.round(v * 100) / 100;
   const plural = (n, um, varios) => `${numero(n)} ${n === 1 ? um : varios}`;
 
   /** R$ 318,9 mil, R$ 3,65 mi: para números grandes em pouco espaço (o valor exato fica na dica e na ficha). */
@@ -79,14 +74,6 @@
     else if (a >= 1e3) t = `${numero(a / 1e3, a >= 1e5 ? 0 : 1)} mil`;
     else t = numero(a, 0);
     return `${sinal}R$ ${t.replace(/,0+ /, ' ')}`; // R$ 60 mil, não R$ 60,0 mil
-  }
-
-  /** Passo redondo para o eixo (1, 2, 2,5 ou 5 vezes uma potência de 10). */
-  function passoRedondo(amplitude, partes) {
-    const bruto = amplitude / partes || 1;
-    const ordem = 10 ** Math.floor(Math.log10(bruto));
-    const f = bruto / ordem;
-    return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * ordem;
   }
 
   // ------------------------------------------------------------ elementos
@@ -218,7 +205,7 @@
     }
     const ranking = itens.slice().sort((a, b) => b.compras - a.compras);
     ranking.forEach((x, i) => (x.posicao = i + 1));
-    return { p, conta, grupos, itens, ranking, total: cred.total, cruz: d.cruz, fat: d.faturamento || null, saidas: d.saidas || null };
+    return { p, conta, grupos, itens, ranking, total: cred.total, cruz: d.cruz, saidas: d.saidas || null };
   }
 
   // ------------------------------------------------------------ dica (tooltip)
@@ -319,7 +306,6 @@
     mostrarGrupos();
     mostrarTop();
     mostrarCfops();
-    mostrarMeses();
     if (animar) animarEm(el.conteudo);
   }
 
@@ -334,7 +320,6 @@
   function mostrarAvisos() {
     const m = estado.modelo;
     const avisos = (m.saidas ? E.conferirSaidas(m.saidas, m.cruz) : [])
-      .concat(m.fat ? E.conferirFaturamento(m.fat, m.cruz) : [])
       .map((a) => `Atenção: ${a.charAt(0).toLowerCase()}${a.slice(1)}`);
     el.aviso.textContent = avisos.join('\n');
     el.aviso.hidden = !avisos.length;
@@ -366,7 +351,7 @@
     const t = m.total;
     const aliq = decimal(m.p.aliquota || 0);
     const informar = () => criar('a', { href: 'movimentacao.html', text: 'Informar o faturamento' });
-    const periodo = (m.fat && m.fat.periodo) || m.cruz.periodo;
+    const periodo = m.cruz.periodo;
     const sobra = c && c.saldo < 0;
 
     const cartoes = [
@@ -638,134 +623,6 @@
     );
   }
 
-  // ------------------------------------------------------------ faturamento por mês (Demonstrativo de Faturamento)
-
-  const MES_CURTO = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
-  const variacao = (v) => `${v >= 0 ? '+' : '−'}${numero(Math.abs(v) * 100, 1)}%`;
-
-  /** Coluna com a ponta arredondada (4px) do lado do valor e reta do lado de onde ela sai. */
-  function caminhoColuna(x, yCima, yBaixo, largura, pontaEmCima) {
-    const h = Math.max(yBaixo - yCima, 2);
-    if (pontaEmCima) yCima = yBaixo - h;
-    const r = Math.min(4, h, largura / 2);
-    const xd = x + largura;
-    const yb = yCima + h;
-    if (pontaEmCima) return `M${x},${yb}V${yCima + r}Q${x},${yCima} ${x + r},${yCima}H${xd - r}Q${xd},${yCima} ${xd},${yCima + r}V${yb}Z`;
-    return `M${x},${yCima}H${xd}V${yb - r}Q${xd},${yb} ${xd - r},${yb}H${x + r}Q${x},${yb} ${x},${yb - r}Z`;
-  }
-
-  function tabelaSimples(titulo, cabecalho, linhas, rodape) {
-    const th = (t, i) => criar('th', { scope: 'col', class: i ? 'valor' : null, text: t });
-    const linha = (l) => criar('tr', null, l.map((v, i) => (i ? criar('td', { class: 'valor', text: v }) : criar('th', { scope: 'row', text: v }))));
-    return criar('div', { class: 'tabela-rolagem tabela-grafico', tabindex: '0', role: 'region', 'aria-label': titulo }, [
-      criar('table', null, [criar('thead', null, criar('tr', null, cabecalho.map(th))), criar('tbody', null, linhas.map(linha)), rodape ? criar('tfoot', null, linha(rodape)) : null]),
-    ]);
-  }
-
-  function mostrarMeses() {
-    const m = estado.modelo;
-    const f = m.fat;
-    el.cartaoMeses.hidden = !f || !f.meses || !f.meses.length;
-    if (el.cartaoMeses.hidden) return;
-    const meses = f.meses;
-    const soma = meses.reduce((s, x) => s + x.total, 0);
-    const media = soma / meses.length;
-    const aliq = m.p.aliquota || 0;
-    const usado = m.p.faturamento;
-    const digitado = usado != null && Math.abs(usado - f.total) >= 0.005;
-    el.subMeses.textContent =
-      `Do Demonstrativo de Faturamento: total de ${dinheiro(f.total)}, em média ${dinheiro(media)} por mês.` +
-      (digitado ? ` Na conta do imposto entrou o faturamento ${m.saidas ? 'do Acompanhamento de Saídas' : 'digitado'}, ${dinheiro(usado)}.` : '');
-
-    const anos = new Set(meses.map((x) => x.ano).filter(Boolean));
-    const curto = (x) => (anos.size > 1 && x.ano ? `${MES_CURTO[x.numero - 1]}/${String(x.ano).slice(-2)}` : MES_CURTO[x.numero - 1]);
-    const longo = (x) => (x.ano ? `${x.mes} de ${x.ano}` : x.mes);
-    const imposto = (v) => centavos((v * aliq) / 100);
-
-    if (estado.tabelaMeses) {
-      el.meses.replaceChildren(
-        tabelaSimples(
-          'Faturamento por mês',
-          ['Mês', 'Saídas', 'Serviços', 'Outros', 'Total', `CBS e IBS (${decimal(aliq)}%)`],
-          meses.map((x) => [longo(x), dinheiro(x.saidas), dinheiro(x.servicos), dinheiro(x.outros), dinheiro(x.total), dinheiro(imposto(x.total))]),
-          ['Totais', dinheiro(f.totais.saidas), dinheiro(f.totais.servicos), dinheiro(f.totais.outros), dinheiro(f.total), dinheiro(imposto(f.total))]
-        )
-      );
-      el.meses._largura = null;
-      return;
-    }
-
-    const area = el.meses;
-    const W = Math.max(280, Math.round(area.clientWidth));
-    const estreito = W < 520;
-    const H = estreito ? 230 : 260;
-    // À direita fica o nome e o valor da média, no fim da linha tracejada.
-    const mg = { l: estreito ? 56 : 74, r: estreito ? 52 : 84, t: 26, b: 30 };
-    const iw = W - mg.l - mg.r;
-    const ih = H - mg.t - mg.b;
-    const maximo = Math.max(0, ...meses.map((x) => x.total));
-    const minimo = Math.min(0, ...meses.map((x) => x.total)); // devolução maior que a venda deixa o mês negativo
-    const passo = passoRedondo(maximo - minimo || 1, 4);
-    const y0 = Math.floor(minimo / passo) * passo;
-    const y1 = Math.max(passo, Math.ceil(maximo / passo) * passo);
-    const y = (v) => mg.t + ih - ((v - y0) / (y1 - y0)) * ih;
-    const banda = iw / meses.length;
-    const larg = Math.min(24, banda * 0.6);
-    const pula = Math.max(1, Math.ceil((anos.size > 1 ? 40 : 26) / banda)); // nome do mês sim, nome do mês não, se não couber
-    const iMaior = meses.reduce((im, x, i) => (x.total > meses[im].total ? i : im), 0);
-    const semR = (t) => (estreito ? t.replace('R$ ', '') : t);
-    // Na dica, só as colunas do relatório que têm algum valor (saídas, serviços, outros).
-    const usadas = [['Saídas', 'saidas'], ['Serviços', 'servicos'], ['Outros', 'outros']].filter(([, k]) => f.totais[k]);
-    const categorias = usadas.length ? usadas : [['Saídas', 'saidas']];
-
-    const grade = [];
-    for (let v = y0; v <= y1 + passo / 2; v += passo) {
-      grade.push(svg('line', { class: 'linha-grade', x1: mg.l, x2: W - mg.r, y1: y(v), y2: y(v) }));
-      grade.push(svg('text', { class: 'eixo-texto', x: mg.l - 10, y: y(v) + 4, 'text-anchor': 'end', text: compacto(v) }));
-    }
-    const colunas = meses.map((x, i) => {
-      const cx = mg.l + banda * i + banda / 2;
-      const positivo = x.total >= 0;
-      const g = svg(
-        'g',
-        { class: 'passo c-fat', tabindex: '0', role: 'img', 'aria-label': `${longo(x)}: ${dinheiro(x.total)}`, style: `--atraso:${(0.2 + i * 0.06).toFixed(2)}s` },
-        [
-          svg('rect', { class: 'passo-alvo', x: mg.l + banda * i + 1, y: mg.t - 20, width: Math.max(1, banda - 2), height: ih + 20, rx: 6 }),
-          svg('path', { class: `coluna anima-y${positivo ? '' : ' desce'}`, d: caminhoColuna(cx - larg / 2, y(Math.max(0, x.total)), y(Math.min(0, x.total)), larg, positivo) }),
-          i === iMaior ? svg('text', { class: 'rotulo-valor anima-surgir', x: cx, y: y(x.total) - 9, 'text-anchor': 'middle', text: semR(compacto(x.total)) }) : null,
-          i % pula === 0 ? svg('text', { class: 'passo-texto', x: cx, y: H - mg.b + 18, 'text-anchor': 'middle', text: curto(x) }) : null,
-        ]
-      );
-      const linhas = categorias.map(([nome, k]) => [nome, dinheiro(x[k])]);
-      linhas.push([`CBS e IBS (${decimal(aliq)}%)`, dinheiro(imposto(x.total))]);
-      if (media) linhas.push(['Diferença da média', variacao((x.total - media) / Math.abs(media))]);
-      return comDica(g, { nome: longo(x), valor: dinheiro(x.total), linhas });
-    });
-    const yMedia = y(media);
-    const referencia = [
-      svg('line', { class: 'linha-media anima-surgir', x1: mg.l, x2: W - mg.r + 4, y1: yMedia, y2: yMedia, style: '--atraso:1s' }),
-      svg('text', { class: 'media-texto anima-surgir', x: W - mg.r + 8, y: yMedia - 3, style: '--atraso:1s' }, [
-        svg('tspan', { x: W - mg.r + 8, text: 'Média' }),
-        svg('tspan', { x: W - mg.r + 8, dy: 14, class: 'media-valor', text: semR(compacto(media)) }),
-      ]),
-    ];
-    area.replaceChildren(
-      svg(
-        'svg',
-        { class: `grafico-svg${estreito ? ' estreito' : ''}`, viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'group', 'aria-label': 'Faturamento por mês' },
-        [].concat(grade, [svg('line', { class: 'linha-base', x1: mg.l, x2: W - mg.r, y1: y(0), y2: y(0) })], colunas, referencia)
-      )
-    );
-    area._largura = W;
-  }
-
-  el.tabelaMeses.addEventListener('click', () => {
-    estado.tabelaMeses = !estado.tabelaMeses;
-    el.tabelaMeses.setAttribute('aria-pressed', String(estado.tabelaMeses));
-    el.tabelaMeses.textContent = estado.tabelaMeses ? 'Ver gráfico' : 'Ver tabela';
-    if (estado.modelo) mostrarMeses();
-  });
-
   // ------------------------------------------------------------ ficha do fornecedor
 
   let voltarPara = null;
@@ -819,11 +676,9 @@
     esperaTamanho = setTimeout(() => {
       if (!estado.modelo) return;
       if (estado.modelo.conta) ajustarCobre();
-      if (estado.modelo.fat && !estado.tabelaMeses && el.meses._largura !== Math.max(280, Math.round(el.meses.clientWidth))) mostrarMeses();
     }, 120);
   });
   observador.observe(el.cobre);
-  observador.observe(el.meses);
 
   // ------------------------------------------------------------ tela cheia
 

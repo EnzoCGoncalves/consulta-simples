@@ -10,9 +10,6 @@
   --cor-puro: #f2a600;
   --cor-conferir: #ee7fac;
   --cor-outros: #a0a8b3;
-  --cor-fat: #475467;
-  --grade: #eceef2;
-  --eixo: #c2c8d0;
   --sombra: 0 10px 30px rgb(16 24 40 / .14);
   --sombra-leve: 0 1px 2px rgb(16 24 40 / .06), 0 4px 14px rgb(16 24 40 / .05);
 }
@@ -23,16 +20,13 @@
     --cor-puro: #d28e05;
     --cor-conferir: #e24d8b;
     --cor-outros: #5d6774;
-    --cor-fat: #9aa4b2;
-    --grade: #29313b;
-    --eixo: #475262;
     --sombra: 0 10px 30px rgb(0 0 0 / .45);
     --sombra-leve: 0 1px 2px rgb(0 0 0 / .3);
   }
 }
 :root[data-theme="dark"] .pagina-painel {
   --cor-nao: #338ced; --cor-hibrido: #00a888; --cor-puro: #d28e05; --cor-conferir: #e24d8b; --cor-outros: #5d6774;
-  --cor-fat: #9aa4b2; --grade: #29313b; --eixo: #475262; --sombra: 0 10px 30px rgb(0 0 0 / .45); --sombra-leve: 0 1px 2px rgb(0 0 0 / .3);
+  --sombra: 0 10px 30px rgb(0 0 0 / .45); --sombra-leve: 0 1px 2px rgb(0 0 0 / .3);
 }
 
 /* Cada marca recebe a cor do tipo em --cor. */
@@ -41,7 +35,6 @@
 .c-puro { --cor: var(--cor-puro); }
 .c-conferir { --cor: var(--cor-conferir); }
 .c-outros { --cor: var(--cor-outros); }
-.c-fat { --cor: var(--cor-fat); }
 .c-entra { --cor: var(--primaria); }
 .c-fora { --cor: var(--cor-outros); }
 
@@ -65,7 +58,6 @@
 .cartao.bloco { display: grid; align-content: start; gap: 16px; box-shadow: var(--sombra-leve); }
 .bloco-cab h2 { margin: 0; font-size: 1.08rem; }
 .bloco-sub { margin: 4px 0 0; color: var(--suave); font-size: .9rem; }
-.bloco-cab-acao { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .grade-dupla { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 20px; align-items: start; }
 .amostra { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 3px; background: var(--cor); }
 
@@ -180,36 +172,6 @@
 .barra-linha:hover .barra { filter: brightness(1.1) saturate(1.08); }
 .barra-valor { font-size: .84rem; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
-/* ------------------------------------------------------------ faturamento por mês (SVG) */
-.grafico-area { position: relative; min-width: 0; }
-.grafico-svg { display: block; width: 100%; height: auto; overflow: visible; }
-.grafico-svg text { font-family: inherit; }
-.eixo-texto { fill: var(--suave); font-size: 12px; font-variant-numeric: tabular-nums; }
-.passo-texto { fill: var(--suave); font-size: 12px; }
-.linha-grade { stroke: var(--grade); stroke-width: 1; shape-rendering: crispEdges; }
-.linha-base { stroke: var(--eixo); stroke-width: 1; shape-rendering: crispEdges; }
-.coluna { fill: var(--cor); transform-box: fill-box; transform-origin: center bottom; transition: filter .15s; }
-.coluna.desce { transform-origin: center top; }
-.rotulo-valor { fill: var(--texto); font-size: 13px; font-weight: 700; }
-.linha-media { stroke: var(--suave); stroke-width: 1.5; stroke-dasharray: 6 4; }
-.media-texto { fill: var(--suave); font-size: 12px; font-weight: 600; }
-.media-texto .media-valor { fill: var(--texto); font-weight: 700; }
-.grafico-svg.estreito .rotulo-valor { font-size: 11px; }
-.grafico-svg.estreito :is(.passo-texto, .eixo-texto, .media-texto) { font-size: 10.5px; }
-.passo { outline: none; }
-.passo-alvo { fill: transparent; transition: fill .15s; }
-.passo:hover .passo-alvo { fill: color-mix(in srgb, var(--texto) 5%, transparent); }
-.passo:hover .coluna, .passo:focus-visible .coluna { filter: brightness(1.12) saturate(1.1); }
-.passo:focus-visible .passo-alvo { fill: color-mix(in srgb, var(--primaria) 8%, transparent); stroke: var(--primaria); stroke-width: 2; }
-.botao-tabela {
-  appearance: none; flex: none; padding: 5px 12px; border: 1px solid var(--borda); border-radius: 99px;
-  background: var(--cartao); color: var(--texto); font: inherit; font-size: .82rem; font-weight: 600; cursor: pointer; white-space: nowrap;
-}
-.botao-tabela:hover { border-color: var(--primaria); }
-.botao-tabela[aria-pressed="true"] { border-color: var(--primaria); background: var(--sim-fundo); }
-.botao-tabela:focus-visible { outline: 3px solid color-mix(in srgb, var(--primaria) 45%, transparent); outline-offset: 2px; }
-.tabela-grafico td, .tabela-grafico th { white-space: nowrap; }
-
 /* ------------------------------------------------------------ dica (tooltip) */
 .dica-grafico {
   position: fixed; z-index: 60; max-width: 320px; padding: 10px 12px; pointer-events: none;
@@ -250,13 +212,11 @@
 
 /* ------------------------------------------------------------ animações (só quem não pediu menos movimento) */
 @keyframes painel-x { from { transform: scaleX(0); } }
-@keyframes painel-y { from { transform: scaleY(0); } }
 @keyframes painel-surgir { from { opacity: 0; transform: translateY(12px); } }
 @keyframes painel-brotar { from { opacity: 0; transform: scale(.6); } }
 @keyframes painel-deslizar { from { opacity: 0; transform: translateX(48px); } }
 @keyframes painel-revelar { from { clip-path: inset(0 100% 0 0); } }
 .animar .anima-x { animation: painel-x .9s cubic-bezier(.2, .8, .2, 1) both; animation-delay: var(--atraso, 0s); }
-.animar .anima-y { animation: painel-y .75s cubic-bezier(.2, .8, .2, 1) both; animation-delay: var(--atraso, 0s); }
 .animar .anima-surgir { animation: painel-surgir .55s ease-out both; animation-delay: var(--atraso, 0s); }
 .animar .anima-revelar { animation: painel-revelar 1s cubic-bezier(.2, .8, .2, 1) both; animation-delay: var(--atraso, 0s); }
 .animar .anima-brotar { animation: painel-brotar .45s cubic-bezier(.3, 1.4, .5, 1) both; animation-delay: var(--atraso, 0s); }
