@@ -28,6 +28,10 @@
     cascata: $('cascata'),
     por100: $('por100'),
     subPor100: $('subPor100'),
+    cartaoMeses: $('cartaoMeses'),
+    subMeses: $('subMeses'),
+    avisoMeses: $('avisoMeses'),
+    meses: $('meses'),
     composicao: $('composicao'),
     filtros: $('filtros'),
     chips: $('chips'),
@@ -79,7 +83,7 @@
     else if (a >= 1e6) t = `${numero(a / 1e6, a >= 1e8 ? 0 : a >= 1e7 ? 1 : 2)} mi`;
     else if (a >= 1e3) t = `${numero(a / 1e3, a >= 1e5 ? 0 : 1)} mil`;
     else t = numero(a, 0);
-    return `${sinal}R$ ${t}`;
+    return `${sinal}R$ ${t.replace(/,0+ /, ' ')}`; // R$ 60 mil, não R$ 60,0 mil
   }
 
   /** Crédito a cada R$ 100 de compra: R$ 8,74. */
@@ -183,7 +187,7 @@
     }
     const ranking = itens.slice().sort((a, b) => b.compras - a.compras);
     ranking.forEach((x, i) => (x.posicao = i + 1));
-    return { p, conta, grupos, itens, total: cred.total, cruz: d.cruz, arquivos: d.arquivos || {} };
+    return { p, conta, grupos, itens, total: cred.total, cruz: d.cruz, arquivos: d.arquivos || {}, fat: d.faturamento || null };
   }
 
   const grupoDoFiltro = () => (estado.modelo && estado.modelo.grupos.find((g) => g.classe === estado.filtro)) || null;
@@ -285,6 +289,7 @@
     mostrarKpis(animar);
     mostrarCascata();
     mostrarPor100();
+    mostrarMeses();
     mostrarComposicao();
     mostrarChips();
     mostrarFornecedores();
@@ -632,6 +637,110 @@
       )
     );
     aplicarDestaque();
+  }
+
+  // ------------------------------------------------------------ faturamento mês a mês (Demonstrativo de Faturamento)
+
+  const MES_CURTO = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+  const variacao = (v) => `${v >= 0 ? '+' : '−'}${numero(Math.abs(v) * 100, 1)}%`;
+
+  function mostrarMeses() {
+    const m = estado.modelo;
+    const f = m.fat;
+    el.cartaoMeses.hidden = !f;
+    if (!f) return;
+    const meses = f.meses;
+    const soma = meses.reduce((s, x) => s + x.total, 0);
+    const media = soma / meses.length;
+    const aliq = m.p.aliquota || 0;
+    const usado = m.p.faturamento;
+    const digitado = usado != null && Math.abs(usado - f.total) >= 0.005;
+    el.subMeses.textContent =
+      `Do Demonstrativo de Faturamento${f.periodo ? `, ${f.periodo}` : ''}: total ${dinheiro(f.total)}, média de ${dinheiro(media)} por mês.` +
+      (digitado ? ` Na conta do imposto entrou o faturamento digitado, ${dinheiro(usado)}.` : '');
+    const avisos = E.conferirFaturamento(f, m.cruz).map((a) => `Atenção: ${a.charAt(0).toLowerCase()}${a.slice(1)}`);
+    el.avisoMeses.textContent = avisos.join('\n');
+    el.avisoMeses.hidden = !avisos.length;
+
+    const anos = new Set(meses.map((x) => x.ano).filter(Boolean));
+    const curto = (x) => (anos.size > 1 && x.ano ? `${MES_CURTO[x.numero - 1]}/${String(x.ano).slice(-2)}` : MES_CURTO[x.numero - 1]);
+    const longo = (x) => (x.ano ? `${x.mes} de ${x.ano}` : x.mes);
+    const imposto = (v) => centavos((v * aliq) / 100);
+
+    if (estado.tabelas.meses) {
+      el.meses.replaceChildren(
+        tabelaSimples(
+          'Faturamento mês a mês',
+          ['Mês', 'Saídas', 'Serviços', 'Outros', 'Total', `CBS e IBS (${decimal(aliq)}%)`],
+          meses.map((x) => [longo(x), dinheiro(x.saidas), dinheiro(x.servicos), dinheiro(x.outros), dinheiro(x.total), dinheiro(imposto(x.total))]),
+          ['Totais', dinheiro(f.totais.saidas), dinheiro(f.totais.servicos), dinheiro(f.totais.outros), dinheiro(f.total), dinheiro(imposto(f.total))]
+        )
+      );
+      return;
+    }
+
+    const area = el.meses;
+    const W = Math.max(280, Math.round(area.clientWidth));
+    const estreito = W < 520;
+    const H = estreito ? 240 : 280;
+    // À direita fica o nome e o valor da média, no fim da linha tracejada.
+    const mg = { l: estreito ? 56 : 74, r: estreito ? 52 : 84, t: 26, b: 30 };
+    const iw = W - mg.l - mg.r;
+    const ih = H - mg.t - mg.b;
+    const maximo = Math.max(0, ...meses.map((x) => x.total));
+    const minimo = Math.min(0, ...meses.map((x) => x.total)); // devolução maior que a venda deixa o mês negativo
+    const passo = passoRedondo(maximo - minimo || 1, 4);
+    const y0 = Math.floor(minimo / passo) * passo;
+    const y1 = Math.max(passo, Math.ceil(maximo / passo) * passo);
+    const y = (v) => mg.t + ih - ((v - y0) / (y1 - y0)) * ih;
+    const banda = iw / meses.length;
+    const larg = Math.min(24, banda * 0.6);
+    const pula = Math.max(1, Math.ceil((anos.size > 1 ? 40 : 26) / banda)); // nome do mês sim, nome do mês não, se não couber
+    const iMaior = meses.reduce((im, x, i) => (x.total > meses[im].total ? i : im), 0);
+    const semR = (t) => (estreito ? t.replace('R$ ', '') : t);
+    // Na dica, só as colunas do relatório que têm algum valor (saídas, serviços, outros).
+    const usadas = [['Saídas', 'saidas'], ['Serviços', 'servicos'], ['Outros', 'outros']].filter(([, k]) => f.totais[k]);
+    const categorias = usadas.length ? usadas : [['Saídas', 'saidas']];
+
+    const grade = [];
+    for (let v = y0; v <= y1 + passo / 2; v += passo) {
+      grade.push(svg('line', { class: 'linha-grade', x1: mg.l, x2: W - mg.r, y1: y(v), y2: y(v) }));
+      grade.push(svg('text', { class: 'eixo-texto', x: mg.l - 10, y: y(v) + 4, 'text-anchor': 'end', text: compacto(v) }));
+    }
+    const colunas = meses.map((x, i) => {
+      const cx = mg.l + banda * i + banda / 2;
+      const positivo = x.total >= 0;
+      const g = svg(
+        'g',
+        { class: 'passo c-fat', tabindex: '0', role: 'img', 'aria-label': `${longo(x)}: ${dinheiro(x.total)}`, style: `--atraso:${(0.1 + i * 0.06).toFixed(2)}s` },
+        [
+          svg('rect', { class: 'passo-alvo', x: mg.l + banda * i + 1, y: mg.t - 20, width: Math.max(1, banda - 2), height: ih + 20, rx: 6 }),
+          svg('path', { class: `coluna anima-y${positivo ? '' : ' desce'}`, d: caminhoColuna(cx - larg / 2, y(Math.max(0, x.total)), y(Math.min(0, x.total)), larg, positivo) }),
+          i === iMaior ? svg('text', { class: 'rotulo-valor anima-surgir', x: cx, y: y(x.total) - 9, 'text-anchor': 'middle', text: semR(compacto(x.total)) }) : null,
+          i % pula === 0 ? svg('text', { class: 'passo-texto', x: cx, y: H - mg.b + 18, 'text-anchor': 'middle', text: curto(x) }) : null,
+        ]
+      );
+      const linhas = categorias.map(([nome, k]) => [nome, dinheiro(x[k])]);
+      linhas.push([`CBS e IBS (${decimal(aliq)}%)`, dinheiro(imposto(x.total))]);
+      if (media) linhas.push(['Diferença da média', variacao((x.total - media) / Math.abs(media))]);
+      return comDica(g, { nome: longo(x), valor: dinheiro(x.total), linhas });
+    });
+    const yMedia = y(media);
+    const referencia = [
+      svg('line', { class: 'linha-media anima-surgir', x1: mg.l, x2: W - mg.r + 4, y1: yMedia, y2: yMedia, style: '--atraso:.9s' }),
+      svg('text', { class: 'media-texto anima-surgir', x: W - mg.r + 8, y: yMedia - 3, style: '--atraso:.9s' }, [
+        svg('tspan', { x: W - mg.r + 8, text: 'Média' }),
+        svg('tspan', { x: W - mg.r + 8, dy: 14, class: 'media-valor', text: semR(compacto(media)) }),
+      ]),
+    ];
+    area.replaceChildren(
+      svg(
+        'svg',
+        { class: `cascata-svg${estreito ? ' estreito' : ''}`, viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'group', 'aria-label': 'Faturamento mês a mês' },
+        [].concat(grade, [svg('line', { class: 'linha-base', x1: mg.l, x2: W - mg.r, y1: y(0), y2: y(0) })], colunas, referencia)
+      )
+    );
+    area._largura = W;
   }
 
   // ------------------------------------------------------------ composição: compras e crédito por grupo
@@ -1115,6 +1224,7 @@
       if (!estado.modelo) return;
       if (alvo === 'cascata') mostrarCascata();
       else if (alvo === 'por100') mostrarPor100();
+      else if (alvo === 'meses') mostrarMeses();
       else mostrarComposicao();
     });
   }
@@ -1149,11 +1259,13 @@
     esperaTamanho = setTimeout(() => {
       if (!estado.modelo) return;
       if (!estado.tabelas.cascata && el.cascata._largura !== Math.max(280, Math.round(el.cascata.clientWidth))) mostrarCascata();
+      if (estado.modelo.fat && !estado.tabelas.meses && el.meses._largura !== Math.max(280, Math.round(el.meses.clientWidth))) mostrarMeses();
       if (el.mapa._largura !== Math.round(el.mapa.clientWidth) || el.mapa._altura !== Math.round(el.mapa.clientHeight)) mostrarMapa(filtrados());
       if (!estado.tabelas.composicao) ajustarRotulos();
     }, 120);
   });
   observador.observe(el.cascata);
+  observador.observe(el.meses);
   observador.observe(el.mapa);
   observador.observe(el.composicao);
 

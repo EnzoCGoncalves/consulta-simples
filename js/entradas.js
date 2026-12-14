@@ -43,7 +43,9 @@
     return XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: true });
   }
 
+  /** Abre a pasta de trabalho (ou devolve a que já veio aberta, para identificar() não ler o arquivo três vezes). */
   function abrir(XLSX, dados) {
+    if (dados && dados.SheetNames && dados.Sheets) return dados;
     return XLSX.read(N.corrigirXls(XLSX, dados), { type: 'array', cellDates: false, cellNF: true });
   }
 
@@ -225,14 +227,170 @@
     return { aba: melhor.nome, colunas: colunas.map((k) => k.titulo), fornecedores: lista, temNome: cab.iEmpresa >= 0 };
   }
 
-  /** Diz qual das duas planilhas é: Acompanhamento de Entradas ou lista de fornecedores. */
+  // ---------------------------------------------------------------- Demonstrativo de Faturamento
+
+  const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+  const CHAVE_MES = MESES.map((m) => N.normalizarCabecalho(m));
+  const COLUNAS_FATURAMENTO = { SAIDAS: 'saidas', SERVICOS: 'servicos', OUTROS: 'outros', TOTAL: 'total', ANO: 'ano' };
+  // "Saídas R$" → SAIDAS, "M Ê S" → MES
+  const chaveColuna = (v) => N.normalizarCabecalho(v).replace(/ R$/, '').replace(/ /g, '');
+
+  /** Datas de uma célula: data (a leitura do Excel já entrega como Date, no fuso local), número do Excel ou texto "dd/mm/aaaa". */
+  function datasDa(XLSX, v) {
+    if (Object.prototype.toString.call(v) === '[object Date]') {
+      if (isNaN(v.getTime())) return [];
+      const dois = (n) => String(n).padStart(2, '0');
+      return [`${dois(v.getDate())}/${dois(v.getMonth() + 1)}/${v.getFullYear()}`];
+    }
+    if (typeof v === 'number') return v > 20000 && v < 80000 ? [XLSX.SSF.format('dd/mm/yyyy', v)] : [];
+    return texto(v).match(/\d{2}\/\d{2}\/\d{4}/g) || [];
+  }
+
+  /** "01/01/2026 a 31/10/2026": as datas ao lado do rótulo "Período:" (no Domínio, cada uma numa célula). */
+  function periodoDe(XLSX, matriz, ate) {
+    for (let r = 0; r < Math.min(ate, matriz.length); r++) {
+      const linha = matriz[r] || [];
+      const c = linha.findIndex((v) => N.normalizarCabecalho(v) === 'PERIODO' && /:\s*$/.test(texto(v)));
+      if (c < 0) continue;
+      const datas = linha.slice(c + 1).flatMap((v) => datasDa(XLSX, v));
+      return datas.length ? `${datas[0]} a ${datas[datas.length - 1]}` : texto(linha.slice(c + 1).find((v) => texto(v)));
+    }
+    return '';
+  }
+
+  /** Uma aba do relatório de faturamento, ou null se ela não tiver o cabeçalho "Mês … Total R$". */
+  function faturamentoDaAba(XLSX, ws, matriz) {
+    let iCab = -1;
+    for (let r = 0; r < matriz.length && iCab < 0; r++) {
+      const chaves = (matriz[r] || []).map(chaveColuna);
+      if (chaves.includes('MES') && chaves.includes('TOTAL')) iCab = r;
+    }
+    if (iCab < 0) return null;
+
+    // O Domínio mescla as células e o valor fica em colunas diferentes das do título ("Saídas R$" em K:M, o valor em
+    // I:M): cada número vai para o título cujas colunas mais se sobrepõem às dele.
+    const inicio = XLSX.utils.decode_range(ws['!ref']).s;
+    const mesclas = ws['!merges'] || [];
+    const faixa = (r, c) => {
+      const R = r + inicio.r;
+      const C = c + inicio.c;
+      const m = mesclas.find((x) => x.s.r <= R && R <= x.e.r && x.s.c <= C && C <= x.e.c);
+      return m ? [m.s.c - inicio.c, m.e.c - inicio.c] : [c, c];
+    };
+    const titulos = [];
+    (matriz[iCab] || []).forEach((v, c) => {
+      const id = COLUNAS_FATURAMENTO[chaveColuna(v)];
+      if (id) titulos.push({ id, faixa: faixa(iCab, c) });
+    });
+    const colunaDe = (r, c) => {
+      const [de, ate] = faixa(r, c);
+      let melhor = null;
+      let nota = -Infinity; // sobreposição (positiva) ou distância (negativa) até o título
+      for (const t of titulos) {
+        const n = Math.min(ate, t.faixa[1]) - Math.max(de, t.faixa[0]);
+        if (n > nota) {
+          nota = n;
+          melhor = t.id;
+        }
+      }
+      return melhor;
+    };
+
+    const meses = [];
+    let totais = null;
+    for (let r = iCab + 1; r < matriz.length; r++) {
+      const linha = matriz[r] || [];
+      const chave = N.normalizarCabecalho(primeiroTexto(linha));
+      const palavra = chave.split(' ')[0];
+      const iMes = CHAVE_MES.findIndex((m) => palavra === m || palavra === m.slice(0, 3));
+      const ehTotal = /^TOTA(L|IS)$/.test(palavra);
+      if (iMes < 0 && !ehTotal) continue; // linha em branco, título de página ou cabeçalho repetido
+      const v = { ano: null, saidas: 0, servicos: 0, outros: 0, total: null };
+      linha.forEach((x, c) => {
+        const n = typeof x === 'number' ? x : numero(x);
+        if (n == null) return;
+        const id = colunaDe(r, c);
+        if (id === 'ano' || id === 'total') v[id] = n;
+        else if (id) v[id] += n;
+      });
+      for (const k of ['saidas', 'servicos', 'outros']) v[k] = centavos(v[k]);
+      v.total = centavos(v.total == null ? v.saidas + v.servicos + v.outros : v.total);
+      if (ehTotal) totais = { saidas: v.saidas, servicos: v.servicos, outros: v.outros, total: v.total };
+      else meses.push({ mes: MESES[iMes], numero: iMes + 1, ano: v.ano, saidas: v.saidas, servicos: v.servicos, outros: v.outros, total: v.total });
+    }
+    if (!meses.length) throw new Error('O Demonstrativo de Faturamento não tem nenhum mês.');
+    const soma = (k) => centavos(meses.reduce((s, m) => s + m[k], 0));
+    const somas = { saidas: soma('saidas'), servicos: soma('servicos'), outros: soma('outros'), total: soma('total') };
+    return {
+      empresa: rotulo(matriz, /^EMPRESA$/, iCab),
+      cnpjEmpresa: rotulo(matriz, /^CNPJ$/, iCab),
+      periodo: periodoDe(XLSX, matriz, iCab),
+      meses,
+      totais: totais || somas,
+      total: totais ? totais.total : somas.total,
+      confere: totais ? Math.abs(totais.total - somas.total) < 0.005 : null,
+    };
+  }
+
+  /**
+   * Lê o "Relatório de Faturamento" do Domínio: um mês por linha, com Saídas, Serviços, Outros e Total (R$), e a
+   * linha Totais. O faturamento da conta é o Total (vendas, serviços e outras receitas).
+   */
+  function lerFaturamento(XLSX, dados) {
+    const wb = abrir(XLSX, dados);
+    for (const nome of wb.SheetNames) {
+      const ws = wb.Sheets[nome];
+      if (!ws || !ws['!ref']) continue;
+      const r = faturamentoDaAba(XLSX, ws, matrizDaAba(XLSX, ws));
+      if (r) return r;
+    }
+    throw new Error('Não reconheci o Demonstrativo de Faturamento: falta o cabeçalho com “Mês” e “Total R$”. Gere o relatório de faturamento no Domínio e salve em Excel.');
+  }
+
+  /** Diz qual planilha é: Acompanhamento de Entradas, Demonstrativo de Faturamento ou lista de fornecedores. */
   function identificar(XLSX, dados) {
+    const wb = abrir(XLSX, dados);
     try {
-      return { tipo: 'entradas', entradas: lerEntradas(XLSX, dados) };
+      return { tipo: 'entradas', entradas: lerEntradas(XLSX, wb) };
     } catch (e) {
       if (!/^Não reconheci o Acompanhamento/.test(e.message)) throw e;
     }
-    return { tipo: 'fornecedores', fornecedores: lerFornecedores(XLSX, dados) };
+    try {
+      return { tipo: 'faturamento', faturamento: lerFaturamento(XLSX, wb) };
+    } catch (e) {
+      if (!/^Não reconheci o Demonstrativo/.test(e.message)) throw e;
+    }
+    return { tipo: 'fornecedores', fornecedores: lerFornecedores(XLSX, wb) };
+  }
+
+  /** Datas "dd/mm/aaaa" de um período, para comparar o do faturamento com o das entradas. */
+  const datasDoPeriodo = (t) => String(t || '').match(/\d{2}\/\d{2}\/\d{4}/g) || [];
+
+  /**
+   * Avisos quando o faturamento parece não ser da mesma empresa ou do mesmo período das entradas.
+   * fat: de lerFaturamento; cruz: de cruzar (empresa, CNPJ e período do Acompanhamento de Entradas).
+   */
+  function conferirFaturamento(fat, cruz) {
+    const avisos = [];
+    const cnpj = (t) => {
+      const x = N.tratarCnpj(t);
+      return x && x.valido ? x.cnpj : '';
+    };
+    const a = cnpj(fat.cnpjEmpresa);
+    const b = cnpj(cruz.cnpjEmpresa);
+    if (a && b && a !== b) {
+      avisos.push(
+        `O Demonstrativo de Faturamento é de outra empresa: ${fat.empresa || 'sem nome'} (CNPJ ${N.formatarCnpj(a)}). ` +
+          `As entradas são de ${cruz.empresa || 'outra empresa'} (CNPJ ${N.formatarCnpj(b)}).`
+      );
+    }
+    const pf = datasDoPeriodo(fat.periodo);
+    const pe = datasDoPeriodo(cruz.periodo);
+    if (pf.length && pe.length && (pf[0] !== pe[0] || pf[pf.length - 1] !== pe[pe.length - 1])) {
+      avisos.push(`O período do faturamento (${fat.periodo}) é diferente do das entradas (${cruz.periodo}).`);
+    }
+    if (fat.confere === false) avisos.push(`A soma dos meses (${dinheiro(fat.meses.reduce((s, m) => s + m.total, 0))}) é diferente da linha Totais do relatório (${dinheiro(fat.total)}).`);
+    return avisos;
   }
 
   // ---------------------------------------------------------------- cruzamento
@@ -706,6 +864,8 @@
     numero,
     lerEntradas,
     lerFornecedores,
+    lerFaturamento,
+    conferirFaturamento,
     identificar,
     cruzar,
     regraCredito,

@@ -1,7 +1,8 @@
 /*
  * Página Entradas e Faturamento (movimentacao.html): recebe o relatório de fornecedores e o Acompanhamento de Entradas,
  * mostra o cruzamento numa tabela dinâmica (grupo → fornecedores) com o crédito de CBS e IBS das compras, faz a conta
- * do imposto com o faturamento informado e baixa a planilha. A lógica fica em entradas.js; tudo roda no navegador.
+ * do imposto com o faturamento informado e baixa a planilha. O faturamento pode ser digitado ou vir do Demonstrativo
+ * de Faturamento do Domínio, que preenche o campo. A lógica fica em entradas.js; tudo roda no navegador.
  * O relatório de fornecedores vem sozinho da Consulta em lote; um arquivo enviado aqui fica no lugar dele até
  * Limpar arquivos.
  */
@@ -19,11 +20,16 @@
     zonaEnt: $('zonaEnt'),
     arquivoEnt: $('arquivoEnt'),
     statusEnt: $('statusEnt'),
+    zonaFat: $('zonaFat'),
+    arquivoFat: $('arquivoFat'),
+    statusFat: $('statusFat'),
     erro: $('erro'),
     limpar: $('limpar'),
     cartaoImposto: $('cartaoImposto'),
     periodo: $('periodo'),
     faturamento: $('faturamento'),
+    dicaFaturamento: $('dicaFaturamento'),
+    avisoFaturamento: $('avisoFaturamento'),
     deducoes: $('deducoes'),
     aliquota: $('aliquota'),
     pctSimples: $('pctSimples'),
@@ -49,7 +55,8 @@
 
   // origemForn: de onde veio o relatório de fornecedores ('consulta' = Consulta em lote, 'arquivo' = enviado aqui).
   // abertos: grupos da tabela dinâmica que estão abertos (pelo nome da classificação).
-  const estado = { fornecedores: null, entradas: null, nomeForn: '', nomeEnt: '', origemForn: '', cruz: null, cred: null, abertos: new Set() };
+  // fat: o Demonstrativo de Faturamento (de Entradas.lerFaturamento), se foi enviado.
+  const estado = { fornecedores: null, entradas: null, fat: null, nomeForn: '', nomeEnt: '', nomeFat: '', origemForn: '', cruz: null, cred: null, abertos: new Set() };
   const numero = (n) => n.toLocaleString('pt-BR');
   const decimal = (n) => n.toLocaleString('pt-BR', { maximumFractionDigits: 4 });
   const porcento = (v) => (v > 0 && v < 0.0005 ? '< 0,1%' : `${(v * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`);
@@ -63,12 +70,18 @@
     el.erro.hidden = !msg;
   }
 
-  const alvo = (tipo) => (tipo === 'entradas' ? el.statusEnt : el.statusForn);
+  const QUADRO = {
+    fornecedores: { status: 'statusForn', zona: 'zonaForn' },
+    entradas: { status: 'statusEnt', zona: 'zonaEnt' },
+    faturamento: { status: 'statusFat', zona: 'zonaFat' },
+  };
+  const alvo = (tipo) => el[QUADRO[tipo].status];
   function status(tipo, classe, msg) {
     alvo(tipo).textContent = msg;
     alvo(tipo).dataset.tipo = classe;
-    (tipo === 'entradas' ? el.zonaEnt : el.zonaForn).classList.toggle('pronta', classe === 'ok');
+    el[QUADRO[tipo].zona].classList.toggle('pronta', classe === 'ok');
   }
+  const reais = (v) => v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   function salvarArquivo(bytes, nome) {
     const url = URL.createObjectURL(new Blob([bytes], { type: MIME_XLSX }));
@@ -102,6 +115,16 @@
           estado.nomeEnt = arquivo.name;
           const sobre = [x.empresa, x.periodo].filter(Boolean).join(', ');
           status('entradas', 'ok', `${arquivo.name}: ${sobre ? `${sobre}, ` : ''}${numero(x.blocos.length)} fornecedores.`);
+        } else if (r.tipo === 'faturamento') {
+          // O total do relatório (saídas, serviços e outros) vai para o campo; dá para trocar digitando.
+          const x = r.faturamento;
+          estado.fat = x;
+          estado.nomeFat = arquivo.name;
+          el.faturamento.value = reais(x.total);
+          el.faturamento.setAttribute('aria-invalid', 'false');
+          const sobre = [x.empresa, x.periodo].filter(Boolean).join(', ');
+          const n = x.meses.length;
+          status('faturamento', 'ok', `${arquivo.name}: ${sobre ? `${sobre}, ` : ''}${n} ${n === 1 ? 'mês' : 'meses'}, total ${E.dinheiro(x.total)}.`);
         } else {
           const x = r.fornecedores;
           estado.fornecedores = x;
@@ -148,10 +171,12 @@
 
   /** Tira os arquivos enviados, o resultado e o faturamento; o relatório volta a ser o da Consulta em lote, se houver. */
   function limpar() {
-    Object.assign(estado, { fornecedores: null, entradas: null, nomeForn: '', nomeEnt: '', origemForn: '', cruz: null, cred: null });
+    Object.assign(estado, { fornecedores: null, entradas: null, fat: null, nomeForn: '', nomeEnt: '', nomeFat: '', origemForn: '', cruz: null, cred: null });
     estado.abertos.clear();
     status('fornecedores', '', '');
     status('entradas', '', '');
+    status('faturamento', '', '');
+    mostrarFaturamentoArquivo({});
     mostrarErro('');
     el.faturamento.value = '';
     el.deducoes.value = '';
@@ -173,13 +198,14 @@
     window.AbaDoSite.publicar(CHAVE_PAINEL, {
       cruz: estado.cruz,
       parametros: { faturamento: p.faturamento, deducoes: p.deducoes, aliquota: p.aliquota, simples: p.simples },
-      arquivos: { fornecedores: estado.nomeForn, entradas: estado.nomeEnt },
+      arquivos: { fornecedores: estado.nomeForn, entradas: estado.nomeEnt, faturamento: estado.nomeFat },
+      faturamento: estado.fat, // meses do Demonstrativo de Faturamento, para o gráfico mês a mês
       em: Date.now(),
     });
   }
 
   function atualizar() {
-    el.limpar.hidden = estado.origemForn !== 'arquivo' && !estado.entradas;
+    el.limpar.hidden = estado.origemForn !== 'arquivo' && !estado.entradas && !estado.fat;
     estado.cruz = null;
     estado.cred = null;
     if (!estado.fornecedores || !estado.entradas) {
@@ -248,7 +274,28 @@
     estado.cred = E.creditos(estado.cruz, p);
     mostrarTabela(p);
     mostrarImposto(p);
+    mostrarFaturamentoArquivo(p);
     publicarPainel(p);
+  }
+
+  const DICA_FATURAMENTO = el.dicaFaturamento.textContent;
+
+  /** De onde veio o faturamento do campo e os avisos de empresa ou período diferentes dos das entradas. */
+  function mostrarFaturamentoArquivo(p) {
+    const f = estado.fat;
+    if (!f) {
+      el.dicaFaturamento.textContent = DICA_FATURAMENTO;
+      el.avisoFaturamento.hidden = true;
+      return;
+    }
+    const n = f.meses.length;
+    const igual = p.faturamento != null && Math.abs(p.faturamento - f.total) < 0.005;
+    el.dicaFaturamento.textContent = igual
+      ? `Total do Demonstrativo de Faturamento (${n} ${n === 1 ? 'mês' : 'meses'})`
+      : `Digitado; o Demonstrativo de Faturamento dá ${E.dinheiro(f.total)}`;
+    const avisos = E.conferirFaturamento(f, estado.cruz).map((a) => `Atenção: ${a.charAt(0).toLowerCase()}${a.slice(1)}`);
+    el.avisoFaturamento.textContent = avisos.join('\n');
+    el.avisoFaturamento.hidden = !avisos.length;
   }
 
   function mostrarImposto(p) {
@@ -465,6 +512,7 @@
   for (const [zona, input, onde] of [
     [el.zonaForn, el.arquivoForn, 'fornecedores'],
     [el.zonaEnt, el.arquivoEnt, 'entradas'],
+    [el.zonaFat, el.arquivoFat, 'faturamento'],
   ]) {
     let profundidade = 0;
     zona.addEventListener('dragenter', (e) => {

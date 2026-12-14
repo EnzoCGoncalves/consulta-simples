@@ -21,13 +21,13 @@
         <div id="sessao" class="sessao" hidden></div>
       </div>
       <h1>Entradas e Faturamento</h1>
-      <p>Junte o relatório de fornecedores com o Acompanhamento de Entradas do Domínio. Sai uma tabela dinâmica com as compras de cada fornecedor e o crédito de CBS e IBS que elas dão. Com o faturamento, o site mostra quanto fica para pagar.</p>
+      <p>Junte o relatório de fornecedores com o Acompanhamento de Entradas do Domínio. Sai uma tabela dinâmica com as compras de cada fornecedor e o crédito de CBS e IBS que elas dão. Com o faturamento (digitado ou do Demonstrativo de Faturamento do Domínio), o site mostra quanto fica para pagar.</p>
     </div>
   </header>
 
   <main class="conteudo">
     <section class="cartao" aria-labelledby="t1">
-      <h2 id="t1"><span class="passo" aria-hidden="true">1</span> Envie as duas planilhas</h2>
+      <h2 id="t1"><span class="passo" aria-hidden="true">1</span> Envie as planilhas</h2>
       <div class="zonas">
         <div>
           <label id="zonaForn" class="zona" for="arquivoForn">
@@ -51,8 +51,19 @@
           </label>
           <p id="statusEnt" class="arquivo-status" aria-live="polite"></p>
         </div>
+        <div>
+          <label id="zonaFat" class="zona" for="arquivoFat">
+            <input id="arquivoFat" class="oculto" type="file" multiple accept=".xls,.xlsx,.xlsm,application/vnd.ms-excel">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 17v-6"/><path d="m9.5 13.5 2.5-2.5 2.5 2.5"/>
+            </svg>
+            <span class="zona-titulo">Demonstrativo de Faturamento</span>
+            <span class="zona-sub">Opcional: relatório de faturamento do Domínio (.xls). Preenche o faturamento sozinho</span>
+          </label>
+          <p id="statusFat" class="arquivo-status" aria-live="polite"></p>
+        </div>
       </div>
-      <p class="dica">Pode arrastar as duas de uma vez: o site descobre qual é qual. O Acompanhamento de Entradas não mostra o CNPJ, então o cruzamento é pelo nome do fornecedor.</p>
+      <p class="dica">Pode arrastar todas de uma vez: o site descobre qual é qual. O Acompanhamento de Entradas não mostra o CNPJ, então o cruzamento é pelo nome do fornecedor.</p>
       <div class="acoes" style="margin-top:12px">
         <button id="limpar" class="botao" type="button" hidden>Limpar arquivos</button>
       </div>
@@ -65,7 +76,7 @@
       <div class="form-linha form-imposto">
         <label class="campo campo-faturamento">Faturamento do período (R$)
           <input id="faturamento" type="text" inputmode="decimal" autocomplete="off" placeholder="Ex.: 1.250.000,00">
-          <span class="campo-dica">Valor das vendas e serviços do período</span>
+          <span id="dicaFaturamento" class="campo-dica">Valor das vendas e serviços do período</span>
         </label>
         <label class="campo campo-faturamento">ICMS e IPI das vendas (R$)
           <input id="deducoes" type="text" inputmode="decimal" autocomplete="off" placeholder="Se souber">
@@ -80,6 +91,7 @@
           <span class="campo-dica">% da compra; depende da faixa do fornecedor</span>
         </label>
       </div>
+      <div id="avisoFaturamento" class="aviso-caixa linhas" role="status" hidden></div>
       <div id="erroImposto" class="erro-caixa linhas" role="alert" hidden></div>
       <div class="apuracao" aria-live="polite">
         <div class="apuracao-linha">
@@ -140,7 +152,7 @@
   </main>
 
   <footer class="conteudo">
-    <p>As duas planilhas são lidas e cruzadas no seu próprio navegador: nada é enviado nem fica salvo.</p>
+    <p>As planilhas são lidas e cruzadas no seu próprio navegador: nada é enviado nem fica salvo.</p>
   </footer>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"

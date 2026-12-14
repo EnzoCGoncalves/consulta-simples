@@ -46,11 +46,12 @@
 .c-outros { --cor: var(--cor-outros); --tinta: #0b0b0b; }
 .c-debito { --cor: var(--cor-debito); --tinta: #fff; }
 .c-saldo { --cor: var(--cor-saldo); --tinta: #fff; }
+.c-fat { --cor: var(--cor-debito); --tinta: #fff; } /* faturamento: o mesmo tom do imposto sobre o faturamento */
 @media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme="light"])) .pagina-painel :is(.c-nao, .c-debito, .c-saldo) { --tinta: #0b0b0b; }
+  :root:where(:not([data-theme="light"])) .pagina-painel :is(.c-nao, .c-debito, .c-saldo, .c-fat) { --tinta: #0b0b0b; }
   :root:where(:not([data-theme="light"])) .pagina-painel .c-outros { --tinta: #fff; }
 }
-:root[data-theme="dark"] .pagina-painel :is(.c-nao, .c-debito, .c-saldo) { --tinta: #0b0b0b; }
+:root[data-theme="dark"] .pagina-painel :is(.c-nao, .c-debito, .c-saldo, .c-fat) { --tinta: #0b0b0b; }
 :root[data-theme="dark"] .pagina-painel .c-outros { --tinta: #fff; }
 
 /* ------------------------------------------------------------ página */
@@ -125,6 +126,11 @@
 .coluna { fill: var(--cor); transform-box: fill-box; transform-origin: center bottom; transition: filter .15s; }
 .coluna.desce { transform-origin: center top; }
 .rotulo-valor { fill: var(--texto); font-size: 13px; font-weight: 700; }
+/* Linha de referência (média): tracejada, na cor do texto secundário, com nome e valor no fim */
+.linha-media { stroke: var(--suave); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.media-texto { fill: var(--suave); font-size: 12px; font-weight: 600; }
+.media-texto .media-valor { fill: var(--texto); font-weight: 700; }
+.cascata-svg.estreito .media-texto { font-size: 10.5px; }
 .cascata-svg.estreito .rotulo-valor { font-size: 11px; }
 .cascata-svg.estreito .passo-texto, .cascata-svg.estreito .eixo-texto { font-size: 10.5px; }
 .passo { cursor: pointer; outline: none; }

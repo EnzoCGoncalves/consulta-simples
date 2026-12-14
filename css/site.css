@@ -201,6 +201,8 @@ tr.destaque td { background: var(--linha-ativa); }
 .arquivo-status[data-tipo="ok"] { color: var(--sim); font-weight: 600; }
 .arquivo-status[data-tipo="erro"] { color: var(--erro); }
 .erro-caixa.linhas { white-space: pre-line; }
+.aviso-caixa { margin-top: 12px; padding: 10px 14px; border-radius: 8px; background: var(--atencao-fundo); color: var(--atencao); font-size: .94rem; font-weight: 600; }
+.aviso-caixa.linhas { white-space: pre-line; }
 .atencao-texto { color: var(--atencao); font-weight: 600; }
 th.valor, td.valor { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 td.valor { min-width: 0; }
