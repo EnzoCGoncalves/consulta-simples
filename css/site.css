@@ -205,6 +205,54 @@ tr.destaque td { background: var(--linha-ativa); }
 th.valor, td.valor { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 td.valor { min-width: 0; }
 
+/* Entradas e Faturamento: conta da CBS e do IBS (passo 2) */
+.campo-dica { color: var(--suave); font-size: .84rem; font-weight: 400; }
+.form-linha.form-imposto { align-items: flex-start; } /* dica de duas linhas não desalinha as caixas */
+.form-linha .campo-faturamento { flex: 1 1 230px; }
+.form-linha .campo-pct { flex: 1 1 180px; }
+.campo input[aria-invalid="true"] { border-color: var(--erro); }
+.apuracao { margin-top: 16px; max-width: 680px; border: 1px solid var(--borda); border-radius: 8px; overflow: hidden; }
+.apuracao-linha {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 16px;
+  padding: 10px 14px; border-bottom: 1px solid var(--borda);
+}
+.apuracao-linha small { display: block; color: var(--suave); font-size: .84rem; }
+.apuracao-linha strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.apuracao-linha.total { background: var(--sim-fundo); font-weight: 700; }
+.apuracao-linha.total strong { font-size: 1.35rem; color: var(--sim); }
+.apuracao-linha.total.sobra { background: var(--linha-ativa); }
+.apuracao-linha.total.sobra strong { color: var(--texto); }
+.apuracao-nota { margin: 0; padding: 8px 14px 10px; color: var(--suave); font-size: .9rem; min-height: 1.5em; }
+.notas { margin: 8px 0 0; padding-left: 20px; color: var(--suave); font-size: .9rem; }
+.notas li + li { margin-top: 4px; }
+
+/* Entradas e Faturamento: tabela dinâmica (passo 3), grupo com + que abre os fornecedores */
+.dinamica-barra { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 16px; margin: 12px 0 10px; }
+.dinamica-barra .campo { flex: 1 1 260px; max-width: 420px; margin: 0; }
+table.dinamica td, table.dinamica td:nth-child(2) { min-width: 0; }
+table.dinamica tbody th { position: static; z-index: auto; box-shadow: none; vertical-align: top; min-width: 16em; }
+table.dinamica tr.grupo > * { background: color-mix(in srgb, var(--primaria) 7%, var(--cartao)); font-weight: 700; }
+table.dinamica tr.grupo + tr.grupo > *, table.dinamica tr.forn + tr.grupo > * { border-top: 2px solid var(--borda); }
+.abre {
+  appearance: none; display: inline-flex; align-items: center; gap: 10px; padding: 2px 0; border: 0; background: none;
+  font: inherit; font-weight: 700; color: var(--texto); text-align: left; cursor: pointer;
+}
+.abre:hover span:last-child { text-decoration: underline; }
+.abre:focus-visible { outline: 3px solid color-mix(in srgb, var(--primaria) 45%, transparent); outline-offset: 2px; border-radius: 4px; }
+.sinal {
+  display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; border: 1px solid var(--primaria);
+  border-radius: 5px; background: var(--cartao); color: var(--primaria); font-weight: 700; line-height: 1;
+}
+.regra { display: block; margin: 2px 0 0 32px; color: var(--suave); font-size: .8rem; font-weight: 400; }
+tr.regra-integral .regra { color: var(--sim); }
+tr.forn td:first-child { padding-left: 40px; }
+.forn-info { display: block; color: var(--suave); font-size: .8rem; overflow-wrap: anywhere; }
+td.credito { font-weight: 600; }
+table.dinamica tfoot > tr > * {
+  position: sticky; top: auto; bottom: 0; z-index: 1; background: var(--cartao); font-weight: 700;
+  border-top: 2px solid var(--borda); box-shadow: 0 -1px 0 var(--borda);
+}
+
 /* Janela da Consulta Optantes (js/optantes.js). Altura fixa: o botão Consultar fica sempre no mesmo ponto da tela. */
 .janela-receita {
   width: min(860px, calc(100vw - 24px)); max-width: none; max-height: none; padding: 0;

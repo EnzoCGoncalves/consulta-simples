@@ -1,6 +1,7 @@
 /*
  * Página Entradas e Faturamento (movimentacao.html): recebe o relatório de fornecedores e o Acompanhamento de Entradas,
- * mostra o cruzamento e baixa a planilha. A lógica fica em entradas.js; tudo roda no navegador.
+ * mostra o cruzamento numa tabela dinâmica (grupo → fornecedores) com o crédito de CBS e IBS das compras, faz a conta
+ * do imposto com o faturamento informado e baixa a planilha. A lógica fica em entradas.js; tudo roda no navegador.
  * O relatório de fornecedores vem sozinho da Consulta em lote; um arquivo enviado aqui fica no lugar dele até
  * Limpar arquivos.
  */
@@ -10,7 +11,6 @@
   const $ = (id) => document.getElementById(id);
   const E = window.Entradas;
   const MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-  const SIMPLES = 'Situação no Simples Nacional';
 
   const el = {
     zonaForn: $('zonaForn'),
@@ -21,17 +21,42 @@
     statusEnt: $('statusEnt'),
     erro: $('erro'),
     limpar: $('limpar'),
+    cartaoImposto: $('cartaoImposto'),
+    periodo: $('periodo'),
+    faturamento: $('faturamento'),
+    deducoes: $('deducoes'),
+    aliquota: $('aliquota'),
+    pctSimples: $('pctSimples'),
+    erroImposto: $('erroImposto'),
+    explicaDebito: $('explicaDebito'),
+    debito: $('debito'),
+    credito: $('credito'),
+    linhaSaldo: $('linhaSaldo'),
+    rotuloSaldo: $('rotuloSaldo'),
+    saldo: $('saldo'),
+    carga: $('carga'),
+    notasImposto: $('notasImposto'),
     cartao: $('cartaoResultado'),
     contagem: $('contagem'),
     confere: $('confere'),
-    grupos: $('grupos'),
+    busca: $('busca'),
+    abrirTodos: $('abrirTodos'),
+    fecharTodos: $('fecharTodos'),
     baixar: $('baixar'),
     corpo: $('corpo'),
+    rodape: $('rodape'),
   };
 
   // origemForn: de onde veio o relatório de fornecedores ('consulta' = Consulta em lote, 'arquivo' = enviado aqui).
-  const estado = { fornecedores: null, entradas: null, nomeForn: '', nomeEnt: '', origemForn: '', cruz: null, filtro: '' };
+  // abertos: grupos da tabela dinâmica que estão abertos (pelo nome da classificação).
+  const estado = { fornecedores: null, entradas: null, nomeForn: '', nomeEnt: '', origemForn: '', cruz: null, cred: null, abertos: new Set() };
   const numero = (n) => n.toLocaleString('pt-BR');
+  const decimal = (n) => n.toLocaleString('pt-BR', { maximumFractionDigits: 4 });
+  const porcento = (v) => (v > 0 && v < 0.0005 ? '< 0,1%' : `${(v * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`);
+  const CNPJ_FORMATADO = '\\d{2}\\.\\d{3}\\.\\d{3}\\/\\d{4}-\\d{2}';
+  const LISTA_LONGA = new RegExp(`((?:${CNPJ_FORMATADO}, ){3})((?:${CNPJ_FORMATADO}(?:, )?){2,})`);
+  /** Observação na tabela: lista de CNPJs com mais de 4 fica nos 3 primeiros + "e mais N" (a planilha tem todos). */
+  const encurtarNota = (nota) => String(nota || '').replace(LISTA_LONGA, (m, tres, resto) => `${tres.slice(0, -2)} e mais ${resto.split(', ').length}`);
 
   function mostrarErro(msg) {
     el.erro.textContent = msg || '';
@@ -121,15 +146,19 @@
     return true;
   }
 
-  /** Tira os arquivos enviados e o resultado; o relatório volta a ser o da Consulta em lote, se houver. */
+  /** Tira os arquivos enviados, o resultado e o faturamento; o relatório volta a ser o da Consulta em lote, se houver. */
   function limpar() {
-    Object.assign(estado, { fornecedores: null, entradas: null, nomeForn: '', nomeEnt: '', origemForn: '', cruz: null, filtro: '' });
+    Object.assign(estado, { fornecedores: null, entradas: null, nomeForn: '', nomeEnt: '', origemForn: '', cruz: null, cred: null });
+    estado.abertos.clear();
     status('fornecedores', '', '');
     status('entradas', '', '');
     mostrarErro('');
+    el.faturamento.value = '';
+    el.deducoes.value = '';
+    el.busca.value = '';
     usarConsulta();
     el.corpo.replaceChildren();
-    el.grupos.replaceChildren();
+    el.rodape.replaceChildren();
     atualizar();
     el.arquivoForn.focus();
   }
@@ -137,8 +166,10 @@
   function atualizar() {
     el.limpar.hidden = estado.origemForn !== 'arquivo' && !estado.entradas;
     estado.cruz = null;
+    estado.cred = null;
     if (!estado.fornecedores || !estado.entradas) {
       el.cartao.hidden = true;
+      el.cartaoImposto.hidden = true;
       return;
     }
     try {
@@ -146,17 +177,98 @@
     } catch (e) {
       mostrarErro(`Não deu para cruzar as planilhas: ${e && e.message ? e.message : e}`);
       el.cartao.hidden = true;
+      el.cartaoImposto.hidden = true;
       return;
     }
-    estado.filtro = '';
-    mostrar();
+    // Arquivos novos: os grupos começam fechados, como na tabela dinâmica do Excel.
+    estado.abertos.clear();
+    mostrarConfere();
+    recalcular();
+    el.cartaoImposto.hidden = false;
     el.cartao.hidden = false;
   }
 
-  function mostrar() {
+  // ---------------------------------------------------------------- faturamento e CBS/IBS
+
+  /** Lê um campo de valor (R$) ou de porcentagem. */
+  function lerCampo(input, pct) {
+    const t = input.value.trim().replace(/%$/, '').trim();
+    if (!t) return { vazio: true, valor: null };
+    const v = E.numero(t);
+    if (v == null || v < 0 || (pct && v > 100)) return { erro: true, valor: null };
+    return { valor: v };
+  }
+
+  function parametros() {
+    const campos = [
+      [el.faturamento, false, 'Faturamento: escreva só o valor, como 1.250.000,00.'],
+      [el.deducoes, false, 'ICMS e IPI das vendas: escreva só o valor, como 150.000,00.'],
+      [el.aliquota, true, 'Alíquota: use um número de 0 a 100, como 10,5.'],
+      [el.pctSimples, true, 'Crédito do Simples puro: use um número de 0 a 100, como 1,2.'],
+    ];
+    const erros = [];
+    const [fat, ded, aliq, simp] = campos.map(([input, pct, msg]) => {
+      const r = lerCampo(input, pct);
+      input.setAttribute('aria-invalid', String(!!r.erro));
+      if (r.erro) erros.push(msg);
+      return r;
+    });
+    return {
+      erros,
+      faturamento: fat.valor,
+      deducoes: ded.valor,
+      aliquota: aliq.valor == null ? E.ALIQUOTA_2027 : aliq.valor,
+      simples: simp.valor == null ? 0 : simp.valor,
+    };
+  }
+
+  /** Refaz o crédito (depende da alíquota e do % do Simples puro), a tabela e a conta do imposto. */
+  function recalcular() {
+    if (!estado.cruz) return;
+    const p = parametros();
+    el.erroImposto.textContent = p.erros.join('\n');
+    el.erroImposto.hidden = !p.erros.length;
+    estado.cred = E.creditos(estado.cruz, p);
+    mostrarTabela(p);
+    mostrarImposto(p);
+  }
+
+  function mostrarImposto(p) {
+    const credito = estado.cred.total.credito;
+    el.periodo.textContent = estado.cruz.periodo ? ` (${estado.cruz.periodo})` : '';
+    el.credito.textContent = E.dinheiro(credito);
+    if (p.faturamento == null) {
+      el.debito.textContent = '—';
+      el.explicaDebito.textContent = `${decimal(p.aliquota)}% do faturamento`;
+      el.rotuloSaldo.textContent = '(=) CBS e IBS a pagar';
+      el.saldo.textContent = '—';
+      el.linhaSaldo.classList.remove('sobra');
+      el.carga.textContent = 'Informe o faturamento para ver quanto fica para pagar.';
+      return;
+    }
+    const a = E.apurar(credito, p);
+    const sobre = a.deducoes ? `${E.dinheiro(a.baseVendas)} (faturamento menos ICMS e IPI das vendas)` : E.dinheiro(a.baseVendas);
+    el.explicaDebito.textContent = `${decimal(p.aliquota)}% de ${sobre}`;
+    el.debito.textContent = E.dinheiro(a.debito);
+    const sobra = a.saldo < 0;
+    el.linhaSaldo.classList.toggle('sobra', sobra);
+    el.rotuloSaldo.textContent = sobra ? '(=) Crédito que sobra' : '(=) CBS e IBS a pagar';
+    el.saldo.textContent = E.dinheiro(Math.abs(a.saldo));
+    if (sobra) el.carga.textContent = 'O crédito das compras é maior que o imposto do faturamento: a sobra fica como crédito para os próximos períodos.';
+    else el.carga.textContent = a.faturamento > 0 ? `Equivale a ${porcento(a.carga)} do faturamento.` : '';
+  }
+
+  /** Formata o campo ao sair dele (1250000 → 1.250.000,00), se o valor for válido. */
+  function formatarCampo(input, pct) {
+    const r = lerCampo(input, pct);
+    if (r.valor == null) return;
+    input.value = pct ? decimal(r.valor) : r.valor.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  // ---------------------------------------------------------------- tabela dinâmica
+
+  function mostrarConfere() {
     const c = estado.cruz;
-    const varios = c.nomesComVarios ? ` (${numero(c.nomesComVarios)} ${c.nomesComVarios === 1 ? 'nome tem' : 'nomes têm'} mais de um CNPJ)` : '';
-    el.contagem.textContent = `${numero(c.linhas.length)} com CNPJ${varios}`;
     if (c.confere === true) {
       el.confere.textContent = `Total das entradas: ${E.dinheiro(c.total)}, igual ao Total Geral do Acompanhamento de Entradas.`;
       el.confere.className = 'dica';
@@ -167,59 +279,149 @@
       el.confere.textContent = `Total das entradas: ${E.dinheiro(c.total)}. O Acompanhamento de Entradas não tem a linha Total Geral para conferir.`;
       el.confere.className = 'dica';
     }
+  }
 
-    el.grupos.replaceChildren(
-      ...c.resumo.map((x) => {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'rel-grupo';
-        b.setAttribute('aria-pressed', String(estado.filtro === x.classe));
-        const nome = document.createElement('span');
-        nome.textContent = x.classe;
-        const qtd = document.createElement('strong');
-        qtd.textContent = numero(x.fornecedores);
-        const valor = document.createElement('small');
-        valor.textContent = E.dinheiro(x.valor);
-        b.append(nome, qtd, valor);
-        b.addEventListener('click', () => {
-          estado.filtro = estado.filtro === x.classe ? '' : x.classe;
-          mostrar();
-        });
-        return b;
-      })
-    );
+  const soDigitos = (t) => String(t || '').replace(/\D/g, '');
+  const normal = (t) => window.Nucleo.normalizarCabecalho(t);
 
-    const sem = estado.filtro === E.SEM_CNPJ;
-    const classe = (l) => (c.tituloClasse ? String(l.campos[c.tituloClasse] || '') : '');
-    const lista = sem ? c.semCnpj : c.linhas.filter((l) => !estado.filtro || classe(l) === estado.filtro);
-    const td = (texto, css) => {
-      const x = document.createElement('td');
-      x.textContent = texto == null ? '' : String(texto);
-      if (css) x.className = css;
-      return x;
-    };
-    el.corpo.replaceChildren(
-      ...lista.map((l) => {
-        const tr = document.createElement('tr');
-        tr.append(
-          td(sem ? E.SEM_CNPJ : classe(l)),
-          td(l.nome),
-          td(l.cnpj, 'cnpj'),
-          td(E.dinheiro(l.valorContabil), 'valor'),
-          td(l.ordem.join(', ')),
-          td(sem ? '' : l.campos[SIMPLES]),
-          td(l.nota, 'obs')
-        );
-        return tr;
-      })
+  const RE_CNPJ = /\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}/g;
+
+  /** Itens que batem com a busca: pelo nome, ou pelos números do CNPJ (os de um nome com vários CNPJs estão na observação). */
+  function filtrar(itens, busca) {
+    if (!busca) return itens;
+    const termo = normal(busca);
+    const digitos = soDigitos(busca);
+    return itens.filter(({ linha }) => {
+      if (termo && normal(linha.nome).includes(termo)) return true;
+      if (digitos.length < 3) return false;
+      const cnpjs = [linha.cnpj].concat(String(linha.nota || '').match(RE_CNPJ) || []);
+      return cnpjs.some((c) => soDigitos(c).includes(digitos));
+    });
+  }
+
+  function textoRegra(g, p) {
+    if (g.regra === 'integral') return 'Crédito integral';
+    if (g.regra === 'simples') return p.simples ? `Crédito de ${decimal(p.simples)}% da compra (o que vai no DAS)` : 'Crédito só do que vai no DAS: informe o % acima';
+    if (g.semCnpj) return 'Sem crédito na conta: pessoa física ou CNPJ não consultado';
+    if (!estado.cruz.tituloClasse) return 'Sem crédito na conta: a planilha de fornecedores não tem a coluna Classificação';
+    return 'Sem crédito na conta';
+  }
+
+  function celula(tag, texto, css) {
+    const x = document.createElement(tag);
+    x.textContent = texto == null ? '' : String(texto);
+    if (css) x.className = css;
+    return x;
+  }
+
+  function linhaValores(tr, x, total) {
+    tr.append(
+      celula('td', E.dinheiro(x.compras), 'valor'),
+      celula('td', total ? porcento(x.compras / total) : '—', 'valor'),
+      celula('td', E.dinheiro(x.base), 'valor'),
+      celula('td', E.dinheiro(x.credito), 'valor credito')
     );
-    if (!lista.length) {
+  }
+
+  function mostrarTabela(p) {
+    const busca = el.busca.value.trim();
+    const total = estado.cruz.total;
+    const grupos = estado.cred.grupos.map((g, i) => {
+      const itens = filtrar(g.itens, busca);
+      const soma = itens === g.itens ? g : somar(itens);
+      return Object.assign({}, g, soma, { i, itens });
+    });
+    const visiveis = busca ? grupos.filter((g) => g.itens.length) : grupos;
+    const n = estado.cred.total.fornecedores;
+    const achados = visiveis.reduce((s, g) => s + g.itens.length, 0);
+    const varios = estado.cruz.nomesComVarios;
+    el.contagem.textContent = busca
+      ? `${numero(achados)} de ${numero(n)} fornecedores`
+      : `${numero(n)} fornecedores${varios ? ` (${numero(varios)} ${varios === 1 ? 'nome tem' : 'nomes têm'} mais de um CNPJ)` : ''}`;
+
+    const linhas = [];
+    for (const g of visiveis) {
+      const aberto = !!busca || estado.abertos.has(g.classe);
       const tr = document.createElement('tr');
-      const x = td('Nenhum fornecedor aqui.');
-      x.colSpan = 7;
-      tr.append(x);
-      el.corpo.append(tr);
+      tr.className = `grupo regra-${g.regra}`;
+      const th = document.createElement('th');
+      th.scope = 'row';
+      const botao = document.createElement('button');
+      botao.type = 'button';
+      botao.className = 'abre';
+      botao.dataset.grupo = String(g.i);
+      botao.setAttribute('aria-expanded', String(aberto));
+      const sinal = celula('span', aberto ? '−' : '+', 'sinal');
+      sinal.setAttribute('aria-hidden', 'true');
+      botao.append(sinal, celula('span', g.classe));
+      botao.addEventListener('click', () => alternar(g.classe, botao));
+      th.append(botao, celula('span', textoRegra(g, p), 'regra'));
+      tr.append(th, celula('td', numero(g.itens.length), 'valor'));
+      linhaValores(tr, g, total);
+      linhas.push(tr);
+      for (const x of g.itens) {
+        const f = document.createElement('tr');
+        f.className = 'forn';
+        f.dataset.grupo = String(g.i);
+        f.hidden = !aberto;
+        const nome = document.createElement('td');
+        nome.append(celula('span', x.linha.nome, 'forn-nome'));
+        // Nome com vários CNPJs: a observação já diz quantos e quais.
+        const info = [x.linha.varios ? '' : x.linha.cnpj, encurtarNota(x.linha.nota)].filter(Boolean).join(' · ');
+        if (info) {
+          const span = celula('span', info, 'forn-info');
+          if (info.length < String(x.linha.nota || '').length) span.title = x.linha.nota;
+          nome.append(span);
+        }
+        f.append(nome, celula('td', '', 'valor'));
+        linhaValores(f, { compras: x.linha.valorContabil, base: x.base, credito: x.credito }, total);
+        linhas.push(f);
+      }
     }
+    if (!visiveis.length) {
+      const tr = document.createElement('tr');
+      const x = celula('td', busca ? 'Nenhum fornecedor com esse nome ou CNPJ.' : 'Nenhum fornecedor aqui.');
+      x.colSpan = 6;
+      tr.append(x);
+      linhas.push(tr);
+    }
+    el.corpo.replaceChildren(...linhas);
+
+    const soma = busca ? somar(visiveis.flatMap((g) => g.itens)) : estado.cred.total;
+    const tr = document.createElement('tr');
+    tr.append(celula('th', busca ? 'Total dos encontrados' : 'Total'), celula('td', numero(soma.fornecedores), 'valor'));
+    linhaValores(tr, soma, total);
+    el.rodape.replaceChildren(tr);
+  }
+
+  function somar(itens) {
+    const c = (v) => Math.round(v * 100) / 100;
+    return {
+      fornecedores: itens.length,
+      compras: c(itens.reduce((s, x) => s + x.linha.valorContabil, 0)),
+      base: c(itens.reduce((s, x) => s + x.base, 0)),
+      credito: c(itens.reduce((s, x) => s + x.credito, 0)),
+    };
+  }
+
+  /** Abre ou fecha um grupo sem redesenhar a tabela (o foco fica no botão). */
+  function alternar(classe, botao) {
+    const abrir = botao.getAttribute('aria-expanded') !== 'true';
+    if (abrir) estado.abertos.add(classe);
+    else estado.abertos.delete(classe);
+    botao.setAttribute('aria-expanded', String(abrir));
+    botao.querySelector('.sinal').textContent = abrir ? '−' : '+';
+    for (const tr of el.corpo.querySelectorAll(`tr.forn[data-grupo="${botao.dataset.grupo}"]`)) tr.hidden = !abrir;
+  }
+
+  function abrirTodos(abrir) {
+    if (!estado.cred) return;
+    if (el.busca.value.trim()) {
+      el.busca.value = ''; // com busca, tudo já está aberto: "Fechar todos" volta à tabela inteira
+    }
+    estado.abertos.clear();
+    if (abrir) for (const g of estado.cred.grupos) estado.abertos.add(g.classe);
+    mostrarTabela(parametros());
   }
 
   async function baixar() {
@@ -229,7 +431,9 @@
     try {
       const hoje = new Date();
       const data = hoje.toLocaleDateString('pt-BR');
-      const bytes = await E.gerar(window.JSZip, estado.cruz, { data, arquivoFornecedores: estado.nomeForn, arquivoEntradas: estado.nomeEnt });
+      const p = parametros();
+      const imposto = { faturamento: p.faturamento, deducoes: p.deducoes, aliquota: p.aliquota, simples: p.simples };
+      const bytes = await E.gerar(window.JSZip, estado.cruz, { data, arquivoFornecedores: estado.nomeForn, arquivoEntradas: estado.nomeEnt, imposto });
       salvarArquivo(bytes, E.nomeArquivo(hoje));
     } catch (e) {
       mostrarErro(`Não deu para gerar a planilha: ${e && e.message ? e.message : e}`);
@@ -267,6 +471,19 @@
       if (arquivos.length) receber(arquivos, onde);
     });
   }
+  for (const [input, pct] of [
+    [el.faturamento, false],
+    [el.deducoes, false],
+    [el.aliquota, true],
+    [el.pctSimples, true],
+  ]) {
+    input.addEventListener('input', recalcular);
+    input.addEventListener('change', () => formatarCampo(input, pct));
+  }
+  el.notasImposto.replaceChildren(...E.NOTAS_CBS_IBS.map((t) => celula('li', t)));
+  el.busca.addEventListener('input', () => estado.cred && mostrarTabela(parametros()));
+  el.abrirTodos.addEventListener('click', () => abrirTodos(true));
+  el.fecharTodos.addEventListener('click', () => abrirTodos(false));
   el.baixar.addEventListener('click', baixar);
   el.limpar.addEventListener('click', limpar);
 

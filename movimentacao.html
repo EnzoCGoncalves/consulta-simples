@@ -20,7 +20,7 @@
         <div id="sessao" class="sessao" hidden></div>
       </div>
       <h1>Entradas e Faturamento</h1>
-      <p>Junte o relatório de fornecedores com o Acompanhamento de Entradas do Domínio. Sai uma tabela só, com a classificação de cada fornecedor e os valores das compras, apenas de quem teve movimentação no período.</p>
+      <p>Junte o relatório de fornecedores com o Acompanhamento de Entradas do Domínio. Sai uma tabela dinâmica com as compras de cada fornecedor e o crédito de CBS e IBS que elas dão. Com o faturamento, o site mostra quanto fica para pagar.</p>
     </div>
   </header>
 
@@ -58,30 +58,80 @@
       <div id="erro" class="erro-caixa linhas" role="alert" hidden></div>
     </section>
 
-    <section id="cartaoResultado" class="cartao" aria-labelledby="t2" hidden>
+    <section id="cartaoImposto" class="cartao" aria-labelledby="t2" hidden>
+      <h2 id="t2"><span class="passo" aria-hidden="true">2</span> Faturamento e CBS/IBS</h2>
+      <p class="dica" style="margin:0">Informe o faturamento do mesmo período das entradas<span id="periodo"></span>. A conta segue as regras de 2027 e usa o crédito das compras da tabela abaixo.</p>
+      <div class="form-linha form-imposto">
+        <label class="campo campo-faturamento">Faturamento do período (R$)
+          <input id="faturamento" type="text" inputmode="decimal" autocomplete="off" placeholder="Ex.: 1.250.000,00">
+          <span class="campo-dica">Valor das vendas e serviços do período</span>
+        </label>
+        <label class="campo campo-faturamento">ICMS e IPI das vendas (R$)
+          <input id="deducoes" type="text" inputmode="decimal" autocomplete="off" placeholder="Se souber">
+          <span class="campo-dica">Saem da base da CBS e do IBS</span>
+        </label>
+        <label class="campo campo-pct">Alíquota de CBS e IBS (%)
+          <input id="aliquota" type="text" inputmode="decimal" autocomplete="off" value="10,5">
+          <span class="campo-dica">2027: CBS 10,4% + IBS 0,1%</span>
+        </label>
+        <label class="campo campo-pct">Crédito do Simples puro (%)
+          <input id="pctSimples" type="text" inputmode="decimal" autocomplete="off" value="0">
+          <span class="campo-dica">% da compra; depende da faixa do fornecedor</span>
+        </label>
+      </div>
+      <div id="erroImposto" class="erro-caixa linhas" role="alert" hidden></div>
+      <div class="apuracao" aria-live="polite">
+        <div class="apuracao-linha">
+          <span>Imposto sobre o faturamento <small id="explicaDebito"></small></span>
+          <strong id="debito">—</strong>
+        </div>
+        <div class="apuracao-linha">
+          <span>(−) Crédito das compras <small>Soma da coluna “Crédito de CBS e IBS” da tabela abaixo</small></span>
+          <strong id="credito">—</strong>
+        </div>
+        <div id="linhaSaldo" class="apuracao-linha total">
+          <span id="rotuloSaldo">(=) CBS e IBS a pagar</span>
+          <strong id="saldo">—</strong>
+        </div>
+        <p id="carga" class="apuracao-nota"></p>
+      </div>
+      <details class="mais">
+        <summary>Como a conta é feita</summary>
+        <ul id="notasImposto" class="notas"></ul>
+      </details>
+    </section>
+
+    <section id="cartaoResultado" class="cartao" aria-labelledby="t3" hidden>
       <div class="tabela-cab">
-        <h2 id="t2"><span class="passo" aria-hidden="true">2</span> Fornecedores com movimentação</h2>
+        <h2 id="t3"><span class="passo" aria-hidden="true">3</span> Tabela dinâmica dos fornecedores</h2>
         <span id="contagem"></span>
       </div>
       <p id="confere" class="dica" style="margin:0"></p>
-      <div id="grupos" class="rel-grupos"></div>
-      <div class="acoes" style="margin-bottom:12px">
-        <button id="baixar" class="botao principal" type="button">Baixar planilha (.xlsx)</button>
+      <div class="dinamica-barra">
+        <label class="campo">Procurar fornecedor
+          <input id="busca" type="search" autocomplete="off" placeholder="Nome ou CNPJ">
+        </label>
+        <div class="acoes">
+          <button id="abrirTodos" class="botao pequeno" type="button">Abrir todos</button>
+          <button id="fecharTodos" class="botao pequeno" type="button">Fechar todos</button>
+          <button id="baixar" class="botao principal pequeno" type="button">Baixar planilha (.xlsx)</button>
+        </div>
       </div>
-      <div class="tabela-rolagem" tabindex="0" aria-label="Fornecedores com movimentação">
-        <table>
+      <p class="dica" style="margin:0 0 10px">Clique no + de um grupo para ver os fornecedores dele.</p>
+      <div class="tabela-rolagem" tabindex="0" aria-label="Tabela dinâmica dos fornecedores">
+        <table class="dinamica">
           <thead>
             <tr>
-              <th scope="col">Classificação</th>
-              <th scope="col">Fornecedor</th>
-              <th scope="col">CNPJ</th>
-              <th scope="col" class="valor">Valor contábil</th>
-              <th scope="col">Tributos</th>
-              <th scope="col">Situação no Simples Nacional</th>
-              <th scope="col">Observação do cruzamento</th>
+              <th scope="col">Classificação e fornecedor</th>
+              <th scope="col" class="valor">Fornecedores</th>
+              <th scope="col" class="valor">Compras</th>
+              <th scope="col" class="valor">% das compras</th>
+              <th scope="col" class="valor">Base da CBS e do IBS</th>
+              <th scope="col" class="valor">Crédito de CBS e IBS</th>
             </tr>
           </thead>
           <tbody id="corpo"></tbody>
+          <tfoot id="rodape"></tfoot>
         </table>
       </div>
     </section>

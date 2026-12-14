@@ -24,7 +24,8 @@
   const COLUNAS_FORA = ['LINHA NA PLANILHA', 'FORNECEDOR E CNPJ'];
 
   const texto = (v) => (v == null ? '' : String(v)).replace(/\s+/g, ' ').trim();
-  const centavos = (v) => Math.round(v * 100) / 100;
+  // Como o ARRED do Excel: meio centavo vai para longe do zero, sem o erro da conta binária (1234,565 → 1234,57).
+  const centavos = (v) => (Math.sign(v) * Math.round(Number(Math.abs(v * 100).toPrecision(15)))) / 100 || 0;
   const chaveNome = (nome) => N.normalizarCabecalho(nome);
   // Mesmas palavras em outra ordem: "(APELIDO) NOME LTDA" = "NOME LTDA (APELIDO)".
   const chavePalavras = (nome) => chaveNome(nome).split(' ').sort().join(' ');
@@ -407,6 +408,71 @@
     };
   }
 
+  // ---------------------------------------------------------------- CBS e IBS
+
+  /*
+   * Estimativa da CBS e do IBS com as regras de 2027 (Reforma Tributária):
+   * - alíquota padrão de 10,5%: CBS de 10,4% (a referência de 10,5% da Resolução do Senado nº 61/2026, menos o redutor
+   *   de 0,1 ponto de 2027 e 2028) mais o IBS de teste, de 0,1%;
+   * - base: valor da operação sem ICMS, ISS, PIS/Cofins e IPI (LC 214/2025, art. 12, § 2º, II e V);
+   * - crédito: integral de quem paga CBS e IBS pelo regime regular; de quem paga pelo DAS (Simples puro), só o devido
+   *   no Simples (art. 47, § 9º), que depende da faixa de cada fornecedor e por isso entra como um % da compra.
+   */
+  const ALIQUOTA_2027 = 10.5;
+  const FORA_DA_BASE = /^(ICMS|IPI|ISS|PIS|COFINS)/;
+  const CREDITO = { 'NAO E SIMPLES NACIONAL': 'integral', 'SIMPLES NACIONAL COM IBS E CBS': 'integral', 'SIMPLES NACIONAL PURO': 'simples' };
+  const COM_CNPJ = 'Com CNPJ no relatório';
+
+  /** 'integral', 'simples' ou 'nenhum' (A conferir, Sem CNPJ, planilha sem classificação). */
+  const regraCredito = (classe) => CREDITO[N.normalizarCabecalho(classe)] || 'nenhum';
+
+  /** Valor da compra sem os tributos que não entram na base da CBS e do IBS. */
+  function baseCbsIbs(l) {
+    let fora = 0;
+    for (const tipo of Object.keys(l.tributos || {})) if (FORA_DA_BASE.test(N.normalizarCabecalho(tipo))) fora += l.tributos[tipo].valor;
+    return centavos(Math.max(0, l.valorContabil - fora));
+  }
+
+  function somarGrupo(g, itens) {
+    g.fornecedores = itens.length;
+    g.compras = centavos(itens.reduce((s, x) => s + x.linha.valorContabil, 0));
+    g.base = centavos(itens.reduce((s, x) => s + x.base, 0));
+    g.credito = centavos(itens.reduce((s, x) => s + x.credito, 0));
+    return g;
+  }
+
+  /**
+   * Crédito de CBS e IBS das compras, por grupo (na ordem do resumo), para a tabela dinâmica e a planilha.
+   * p: { aliquota, simples } em % (10.5 = 10,5%). Cada item: { linha (de cruzar), base, credito }.
+   */
+  function creditos(cruz, p) {
+    const taxa = { integral: (p.aliquota || 0) / 100, simples: (p.simples || 0) / 100, nenhum: 0 };
+    const classe = (l) => (cruz.tituloClasse ? texto(l.campos[cruz.tituloClasse]) : '') || COM_CNPJ;
+    const grupos = cruz.resumo.map((x) => {
+      const regra = x.semCnpj ? 'nenhum' : regraCredito(x.classe);
+      const itens = (x.semCnpj ? cruz.semCnpj : cruz.linhas.filter((l) => classe(l) === x.classe)).map((linha) => {
+        const base = baseCbsIbs(linha);
+        return { linha, base, credito: centavos(base * taxa[regra]) };
+      });
+      return somarGrupo({ classe: x.classe, regra, semCnpj: !!x.semCnpj, itens }, itens);
+    });
+    const total = somarGrupo({}, grupos.reduce((t, g) => t.concat(g.itens), []));
+    return { grupos, total };
+  }
+
+  /**
+   * Imposto do período: débito sobre o faturamento menos o crédito das compras.
+   * p: { faturamento, deducoes (ICMS e IPI das vendas, que saem da base), aliquota em % }. Saldo negativo = crédito que sobra.
+   */
+  function apurar(credito, p) {
+    const faturamento = p.faturamento || 0;
+    const deducoes = p.deducoes || 0;
+    const baseVendas = centavos(Math.max(0, faturamento - deducoes));
+    const debito = centavos((baseVendas * (p.aliquota || 0)) / 100);
+    const saldo = centavos(debito - credito);
+    return { faturamento, deducoes, baseVendas, debito, credito, saldo, carga: faturamento > 0 ? saldo / faturamento : 0 };
+  }
+
   // ---------------------------------------------------------------- planilha
 
   const tributosTexto = (l) => l.ordem.join(', ');
@@ -424,16 +490,35 @@
     return colunas;
   }
 
-  function colunasDaPlanilha(cruz, P) {
+  const BASE = 'Base da CBS e do IBS';
+  const CREDITO_CBS = 'Crédito de CBS e IBS';
+  const aspas = (v) => `"${String(v).replace(/"/g, '""')}"`; // texto dentro de fórmula do Excel
+
+  /**
+   * Colunas da aba Movimentação. imp: { doItem (linha → { base, credito }), regras ({ integral: [classes], simples: [classes] }),
+   * celulaAliquota, celulaSimples (endereços no Resumo) }: o crédito é uma fórmula que segue a alíquota e o % do Resumo.
+   */
+  function colunasDaPlanilha(cruz, P, imp) {
     const E = P.E;
     const data = (v) => (typeof v === 'string' && /^\d{2}\/\d{2}\/\d{4}$/.test(v) ? P.dataExcel(v) : v);
     const larguraDe = (t) => (/situa|observ|motivo/i.test(t) ? 40 : /classifica/i.test(t) ? 30 : 18);
     const doRelatorio = (t) => ({ t, v: (l) => data(l.campos[t]), w: larguraDe(t), s: (l) => (typeof data(l.campos[t]) === 'number' && /^\d{2}\//.test(String(l.campos[t])) ? E.data : 0) });
-    const valores = [{ t: 'Valor contábil', v: (l) => l.valorContabil, w: 16, s: E.dinheiro }, { t: 'Tributos', v: tributosTexto, w: 16 }].concat(
-      cruz.medidas.map((m) => ({ t: m.titulo, v: (l) => valorMedida(l, m), w: 16, s: E.dinheiro }))
-    );
+    let colClasse = '';
+    let colBase = '';
+    const credito = (l, r) => {
+      const x = imp.doItem.get(l);
+      if (!colClasse) return x.credito; // planilha sem classificação: ninguém tem crédito na conta
+      const ou = (lista) => (lista.length ? `OR(${lista.map((c) => `${colClasse}${r}=${aspas(c)}`).join(',')})` : 'FALSE');
+      return { f: `ROUND(${colBase}${r}*IF(${ou(imp.regras.integral)},${imp.celulaAliquota},IF(${ou(imp.regras.simples)},${imp.celulaSimples},0)),2)`, v: x.credito };
+    };
+    const valores = [
+      { t: 'Valor contábil', v: (l) => l.valorContabil, w: 16, s: E.dinheiro },
+      { t: BASE, v: (l) => imp.doItem.get(l).base, w: 16, s: E.dinheiro },
+      { t: CREDITO_CBS, v: credito, w: 16, s: E.dinheiro },
+      { t: 'Tributos', v: tributosTexto, w: 16 },
+    ].concat(cruz.medidas.map((m) => ({ t: m.titulo, v: (l) => valorMedida(l, m), w: 16, s: E.dinheiro })));
     const outras = cruz.colunas.filter((t) => t !== cruz.tituloClasse);
-    return semRepetir(
+    const colunas = semRepetir(
       (cruz.tituloClasse ? [doRelatorio(cruz.tituloClasse)] : [])
         .concat([
           { t: 'Fornecedor', v: (l) => l.nome, w: 46 },
@@ -441,16 +526,19 @@
         ])
         .concat(valores, outras.map(doRelatorio), [{ t: 'Observação do cruzamento', v: (l) => l.nota, w: 70 }])
     );
+    if (cruz.tituloClasse) colClasse = P.letra(0);
+    colBase = P.letra(colunas.findIndex((c) => c.t === BASE));
+    return colunas;
   }
 
-  /** Linhas de uma tabela que começa em `inicio`; o estilo pode depender da linha. */
+  /** Linhas de uma tabela que começa em `inicio`; o valor e o estilo podem depender da linha (e do número dela). */
   function linhasTabela(P, pasta, colunas, dados, inicio) {
     const cab = P.linhaXml(inicio, colunas.map((c, i) => P.celula(pasta, i, inicio, c.t, P.E.cabecalho)), 30);
     return [cab].concat(
       dados.map((d, k) =>
         P.linhaXml(
           inicio + 1 + k,
-          colunas.map((c, i) => P.celula(pasta, i, inicio + 1 + k, c.v(d), typeof c.s === 'function' ? c.s(d) : c.s))
+          colunas.map((c, i) => P.celula(pasta, i, inicio + 1 + k, c.v(d, inicio + 1 + k), typeof c.s === 'function' ? c.s(d) : c.s))
         )
       )
     );
@@ -464,9 +552,20 @@
     P.adicionarAba(pasta, { nome: o.nome, cor: o.cor, linhas, tabelas, congelar: 1, repetir: 1, larguras: o.colunas.map((c) => c.w) });
   }
 
-  function abaResumo(P, pasta, cruz, info) {
+  /** Onde fica cada coisa no Resumo: a aba Movimentação aponta para a alíquota e o % do Simples puro. */
+  function lugaresDoResumo(cruz) {
+    const ini = 7;
+    const total = ini + cruz.resumo.length;
+    const imposto = total + 2;
+    const r = { ini, total, imposto, faturamento: imposto + 2, deducoes: imposto + 3, aliquota: imposto + 4, simples: imposto + 5 };
+    Object.assign(r, { debito: imposto + 6, credito: imposto + 7, saldo: imposto + 8, carga: imposto + 9, notas: imposto + 11 });
+    return r;
+  }
+
+  function abaResumo(P, pasta, cruz, info, imp) {
     const E = P.E;
     const c = (col, r, v, s) => P.celula(pasta, col, r, v, s);
+    const lugar = imp.lugar;
     const partes = [cruz.empresa, cruz.cnpjEmpresa ? `CNPJ ${N.formatarCnpj(N.tratarCnpj(cruz.cnpjEmpresa).cnpj) || cruz.cnpjEmpresa}` : '', cruz.periodo ? `Período: ${cruz.periodo}` : '', `Gerado em ${info.data}`].filter(Boolean);
     const arquivos = [info.arquivoFornecedores && `Fornecedores: ${info.arquivoFornecedores}`, info.arquivoEntradas && `Entradas: ${info.arquivoEntradas}`].filter(Boolean).join('  ·  ');
     let aviso;
@@ -476,50 +575,111 @@
       aviso = `Atenção: o total (${dinheiro(cruz.total)}) é diferente do Total Geral do Acompanhamento de Entradas (${dinheiro(cruz.totalGeral)}).`;
       estiloAviso = E.aviso;
     } else aviso = 'O Acompanhamento de Entradas não tem a linha Total Geral para conferir o total.';
-    const ini = 7;
+    const ini = lugar.ini;
     const linhas = [
       P.linhaXml(1, [c(1, 1, 'Movimentação de fornecedores', E.titulo)], 28),
       P.linhaXml(2, [c(1, 2, partes.join('  ·  '), E.suave)]),
       P.linhaXml(3, [c(1, 3, arquivos, E.suave)]),
       P.linhaXml(4, [c(1, 4, aviso, estiloAviso)]),
-      P.linhaXml(ini - 1, ['Classificação', 'Fornecedores', 'Valor contábil', '% do valor'].map((t, i) => c(i + 1, ini - 1, t, i ? E.cabecalhoCentro : E.cabecalho)), 24),
+      P.linhaXml(ini - 1, ['Classificação', 'Fornecedores', 'Valor contábil', '% do valor', CREDITO_CBS].map((t, i) => c(i + 1, ini - 1, t, i ? E.cabecalhoCentro : E.cabecalho)), 30),
     ];
+    // Crédito por grupo: soma a coluna da aba Movimentação, que segue a alíquota e o % do Simples puro daqui de baixo.
+    const somaDaAba = cruz.tituloClasse && cruz.linhas.length;
     cruz.resumo.forEach((x, i) => {
       const r = ini + i;
-      linhas.push(P.linhaXml(r, [c(1, r, x.classe, E.quebra), c(2, r, x.fornecedores, E.inteiro), c(3, r, x.valor, E.dinheiro), c(4, r, cruz.total ? x.valor / cruz.total : 0, E.porcento)], 20));
+      const g = imp.cred.grupos[i];
+      const credito = somaDaAba && !x.semCnpj ? { f: `SUMIF(Movimentacao[${cruz.tituloClasse}],B${r},Movimentacao[${CREDITO_CBS}])`, v: g.credito } : g.credito;
+      linhas.push(
+        P.linhaXml(r, [c(1, r, x.classe, E.quebra), c(2, r, x.fornecedores, E.inteiro), c(3, r, x.valor, E.dinheiro), c(4, r, cruz.total ? x.valor / cruz.total : 0, E.porcento), c(5, r, credito, E.dinheiro)], 20)
+      );
     });
-    const rTotal = ini + cruz.resumo.length;
+    const rTotal = lugar.total;
     linhas.push(
       P.linhaXml(rTotal, [
         c(1, rTotal, 'Total', E.totalTexto),
         c(2, rTotal, cruz.resumo.reduce((s, x) => s + x.fornecedores, 0), E.totalInteiro),
         c(3, rTotal, cruz.total, E.totalDinheiro),
         c(4, rTotal, cruz.total ? 1 : 0, E.totalPorcento),
+        c(5, rTotal, { f: `SUM(F${ini}:F${rTotal - 1})`, v: imp.cred.total.credito }, E.totalDinheiro),
       ])
     );
+
+    // CBS e IBS do período: os quatro primeiros valores podem ser trocados no Excel; o resto é fórmula.
+    const p = imp.imp;
+    const temFaturamento = p.faturamento != null;
+    const conta = apurar(imp.cred.total.credito, { faturamento: p.faturamento || 0, deducoes: p.deducoes || 0, aliquota: p.aliquota });
+    const D = (r) => `D${r}`;
+    const item = (r, rotulo, v, s, sRotulo) => P.linhaXml(r, [c(1, r, rotulo, sRotulo || E.quebra), c(3, r, v, s)], 20);
+    linhas.push(
+      P.linhaXml(lugar.imposto, [c(1, lugar.imposto, 'CBS e IBS do período (estimativa com as regras de 2027)', E.subtitulo)]),
+      P.linhaXml(lugar.imposto + 1, [c(1, lugar.imposto + 1, 'Pode mudar os quatro primeiros valores: o resto da conta e o crédito da aba Movimentação se refazem sozinhos.', E.suave)]),
+      item(lugar.faturamento, `Faturamento do período${cruz.periodo ? ` (${cruz.periodo})` : ''}`, temFaturamento ? p.faturamento : null, E.dinheiro),
+      item(lugar.deducoes, 'ICMS e IPI das vendas (saem da base)', p.deducoes || null, E.dinheiro),
+      item(lugar.aliquota, 'Alíquota de CBS e IBS', p.aliquota / 100, E.porcento),
+      item(lugar.simples, 'Crédito nas compras do Simples puro (% da compra)', (p.simples || 0) / 100, E.porcento),
+      item(
+        lugar.debito,
+        'Imposto sobre o faturamento',
+        { f: `IF(${D(lugar.faturamento)}="","",ROUND(MAX(0,${D(lugar.faturamento)}-N(${D(lugar.deducoes)}))*${D(lugar.aliquota)},2))`, v: temFaturamento ? conta.debito : '' },
+        E.dinheiro
+      ),
+      item(lugar.credito, '(−) Crédito das compras', { f: `F${rTotal}`, v: imp.cred.total.credito }, E.dinheiro),
+      item(lugar.saldo, '(=) CBS e IBS a pagar (negativo: crédito que sobra)', { f: `IF(${D(lugar.faturamento)}="","",${D(lugar.debito)}-${D(lugar.credito)})`, v: temFaturamento ? conta.saldo : '' }, E.totalDinheiro, E.totalTexto),
+      item(lugar.carga, 'A pagar sobre o faturamento', { f: `IF(N(${D(lugar.faturamento)})>0,${D(lugar.saldo)}/${D(lugar.faturamento)},"")`, v: temFaturamento && p.faturamento > 0 ? conta.carga : '' }, E.porcento)
+    );
+
     const notas = [
       'Movimentação: uma linha por fornecedor com compras no período, com a classificação do relatório de fornecedores e os valores do Acompanhamento de Entradas.',
       `${SEM_CNPJ}: nomes do Acompanhamento de Entradas que não estão no relatório de fornecedores (pessoas físicas, ou CNPJs que não foram consultados).`,
       'O Acompanhamento de Entradas não mostra o CNPJ: o cruzamento é pelo nome. Quando o mesmo nome tem mais de um CNPJ, eles ficam numa linha só, com os valores somados e os CNPJs na “Observação do cruzamento”.',
+      ...NOTAS_CBS_IBS,
     ];
-    let r = rTotal + 2;
+    let r = lugar.notas;
     linhas.push(P.linhaXml(r++, [c(1, r - 1, 'Como ler', E.subtitulo)]));
     for (const t of notas) linhas.push(P.linhaXml(r, [c(1, r++, t, E.normal)]));
-    P.adicionarAba(pasta, { nome: 'Resumo', cor: P.VERDE, semGrade: true, linhas, larguras: [2, 44, 14, 18, 13] });
+    P.adicionarAba(pasta, { nome: 'Resumo', cor: P.VERDE, semGrade: true, linhas, larguras: [2, 50, 14, 18, 13, 20] });
   }
+
+  /** Como a conta da CBS e do IBS é feita: vai no Resumo da planilha e na tela. */
+  const NOTAS_CBS_IBS = [
+    'Alíquota de 10,5% em 2027: CBS de 10,4% (a referência de 10,5% fixada pela Resolução do Senado nº 61/2026, menos 0,1 ponto em 2027 e 2028) mais IBS de 0,1%.',
+    'Base da CBS e do IBS: valor da nota sem ICMS, IPI e ISS, que não entram na base (LC 214/2025, art. 12, § 2º). Vale para as compras e para as vendas.',
+    'Crédito integral (base × alíquota): Não é Simples Nacional e Simples Nacional com IBS e CBS, que pagam pelo regime regular.',
+    'Simples Nacional puro: o crédito é só o que o fornecedor deve de CBS e IBS no DAS (LC 214/2025, art. 47, § 9º), que muda com a faixa de cada um; entra o % informado.',
+    `A conferir e ${SEM_CNPJ}: ficam sem crédito na conta.`,
+    'É uma estimativa: produto com alíquota reduzida, isenção ou regime específico, e compra que não dá crédito (bem de uso pessoal, por exemplo), mudam o valor.',
+  ];
 
   const formatoReal = typeof Intl !== 'undefined' ? new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }) : null;
   function dinheiro(v) {
     return formatoReal ? formatoReal.format(v || 0) : `R$ ${(v || 0).toFixed(2)}`;
   }
 
-  /** info: { data, arquivoFornecedores, arquivoEntradas }. Devolve os bytes do .xlsx. */
+  /**
+   * info: { data, arquivoFornecedores, arquivoEntradas, imposto: { faturamento, deducoes (R$, ou null), aliquota, simples (%) } }.
+   * Devolve os bytes do .xlsx.
+   */
   async function gerar(JSZip, cruz, info) {
     const P = R.planilha;
     if (!cruz.linhas.length && !cruz.semCnpj.length) throw new Error('não há movimentação para a planilha');
+    const p = Object.assign({ faturamento: null, deducoes: null, aliquota: ALIQUOTA_2027, simples: 0 }, info.imposto);
+    const cred = creditos(cruz, p);
+    const lugar = lugaresDoResumo(cruz);
+    const doItem = new Map();
+    for (const g of cred.grupos) for (const x of g.itens) doItem.set(x.linha, x);
+    const classesCom = (regra) => cred.grupos.filter((g) => !g.semCnpj && g.regra === regra).map((g) => g.classe);
+    const imp = {
+      imp: p,
+      cred,
+      lugar,
+      doItem,
+      regras: { integral: classesCom('integral'), simples: classesCom('simples') },
+      celulaAliquota: `Resumo!$D$${lugar.aliquota}`,
+      celulaSimples: `Resumo!$D$${lugar.simples}`,
+    };
     const pasta = P.novaPasta();
-    abaResumo(P, pasta, cruz, info);
-    abaTabela(P, pasta, { nome: 'Movimentação', tabela: 'Movimentacao', cor: P.VERDE, colunas: colunasDaPlanilha(cruz, P), dados: cruz.linhas, vazio: 'Nenhum fornecedor do relatório teve movimentação.' });
+    abaResumo(P, pasta, cruz, info, imp);
+    abaTabela(P, pasta, { nome: 'Movimentação', tabela: 'Movimentacao', cor: P.VERDE, colunas: colunasDaPlanilha(cruz, P, imp), dados: cruz.linhas, vazio: 'Nenhum fornecedor do relatório teve movimentação.' });
     // A coluna CNPJ só entra se o Acompanhamento de Entradas mostrar algum.
     const comCnpj = cruz.semCnpj.some((l) => l.cnpj);
     const colunasSem = semRepetir(
@@ -538,5 +698,24 @@
 
   const nomeArquivo = (d) => `movimentacao_fornecedores_${N.hojeISO(d)}.xlsx`;
 
-  return { MEDIDAS, SEM_CNPJ, numero, lerEntradas, lerFornecedores, identificar, cruzar, gerar, nomeArquivo, dinheiro, chaveNome, chavePalavras };
+  return {
+    MEDIDAS,
+    SEM_CNPJ,
+    ALIQUOTA_2027,
+    NOTAS_CBS_IBS,
+    numero,
+    lerEntradas,
+    lerFornecedores,
+    identificar,
+    cruzar,
+    regraCredito,
+    baseCbsIbs,
+    creditos,
+    apurar,
+    gerar,
+    nomeArquivo,
+    dinheiro,
+    chaveNome,
+    chavePalavras,
+  };
 });
