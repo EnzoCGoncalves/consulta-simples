@@ -24,14 +24,12 @@
       <div class="painel-cab">
         <div>
           <h1>Painel Tributário</h1>
-          <p id="sobre" class="painel-sobre">Compras, crédito de CBS e IBS e imposto a pagar, com os dados de Entradas e Faturamento.</p>
+          <p id="sobre" class="painel-sobre">CBS e IBS do período, com os dados de Entradas e Faturamento.</p>
         </div>
-        <div class="acoes">
-          <button id="telaCheia" class="botao pequeno" type="button" aria-pressed="false">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
-            <span>Tela cheia</span>
-          </button>
-        </div>
+        <button id="telaCheia" class="botao pequeno" type="button" aria-pressed="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+          <span>Tela cheia</span>
+        </button>
       </div>
     </div>
   </header>
@@ -40,116 +38,55 @@
     <section id="vazio" class="cartao painel-vazio" hidden aria-labelledby="tVazio">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
       <h2 id="tVazio">O painel aparece quando houver dados</h2>
-      <p>Envie o relatório de fornecedores e o Acompanhamento de Entradas na aba Entradas e Faturamento. O painel se monta sozinho e acompanha cada mudança feita lá.</p>
+      <p>Envie as planilhas na aba Entradas e Faturamento. O painel se monta sozinho e acompanha cada mudança feita lá.</p>
       <a class="botao principal" href="movimentacao.html">Ir para Entradas e Faturamento</a>
     </section>
 
     <div id="conteudoPainel" class="painel-conteudo" hidden>
-      <section class="kpis" aria-label="Resumo do período">
-        <article id="heroi" class="kpi kpi-heroi">
-          <h2 id="heroiRotulo" class="kpi-rotulo"></h2>
-          <p id="heroiValor" class="kpi-heroi-valor"></p>
-          <p id="heroiSub" class="kpi-sub"></p>
-        </article>
-        <div id="kpis" class="kpis-lista"></div>
+      <p id="aviso" class="aviso-caixa linhas" hidden></p>
+
+      <!-- A conta do imposto, como uma operação: faturamento → imposto − crédito = a pagar -->
+      <section aria-labelledby="tConta">
+        <h2 id="tConta" class="oculto">A conta do imposto</h2>
+        <ol id="conta" class="conta"></ol>
       </section>
 
-      <div class="grade-graficos">
-        <section class="cartao grafico" aria-labelledby="tCascata">
-          <div class="grafico-cab">
-            <div>
-              <h2 id="tCascata">Do faturamento ao imposto a pagar</h2>
-              <p class="grafico-sub">O imposto sobre o faturamento menos o crédito de cada grupo de fornecedores.</p>
-            </div>
-            <button class="botao-tabela" type="button" data-alvo="cascata" aria-pressed="false">Ver tabela</button>
+      <section class="cartao bloco" aria-labelledby="tCobre">
+        <div class="bloco-cab">
+          <h2 id="tCobre">Quanto do imposto o crédito paga</h2>
+          <p id="subCobre" class="bloco-sub"></p>
+        </div>
+        <div id="cobre"></div>
+      </section>
+
+      <div class="grade-dupla">
+        <section class="cartao bloco" aria-labelledby="tGrupos">
+          <div class="bloco-cab">
+            <h2 id="tGrupos">Compras por tipo de fornecedor</h2>
+            <p class="bloco-sub">Clique num tipo para ver os fornecedores dele.</p>
           </div>
-          <div id="cascata" class="grafico-area"></div>
+          <div id="grupos" class="grupos"></div>
         </section>
 
-        <section class="cartao grafico" aria-labelledby="tPor100">
-          <div class="grafico-cab">
-            <div>
-              <h2 id="tPor100">Crédito a cada R$ 100 comprados</h2>
-              <p id="subPor100" class="grafico-sub"></p>
-            </div>
-            <button class="botao-tabela" type="button" data-alvo="por100" aria-pressed="false">Ver tabela</button>
+        <section class="cartao bloco" aria-labelledby="tTop">
+          <div class="bloco-cab">
+            <h2 id="tTop">Maiores fornecedores</h2>
+            <p id="subTop" class="bloco-sub"></p>
           </div>
-          <div id="por100" class="grafico-area"></div>
+          <div id="legendaTop" class="legenda"></div>
+          <div id="top"></div>
         </section>
       </div>
 
-      <section id="cartaoMeses" class="cartao grafico" aria-labelledby="tMeses" hidden>
-        <div class="grafico-cab">
+      <section id="cartaoMeses" class="cartao bloco" aria-labelledby="tMeses" hidden>
+        <div class="bloco-cab bloco-cab-acao">
           <div>
-            <h2 id="tMeses">Faturamento mês a mês</h2>
-            <p id="subMeses" class="grafico-sub"></p>
+            <h2 id="tMeses">Faturamento por mês</h2>
+            <p id="subMeses" class="bloco-sub"></p>
           </div>
-          <button class="botao-tabela" type="button" data-alvo="meses" aria-pressed="false">Ver tabela</button>
+          <button id="tabelaMeses" class="botao-tabela" type="button" aria-pressed="false">Ver tabela</button>
         </div>
-        <p id="avisoMeses" class="aviso-caixa linhas" hidden></p>
         <div id="meses" class="grafico-area"></div>
-      </section>
-
-      <section class="cartao grafico" aria-labelledby="tComposicao">
-        <div class="grafico-cab">
-          <div>
-            <h2 id="tComposicao">Para onde foram as compras e de onde vem o crédito</h2>
-            <p class="grafico-sub">Cada cor é um grupo de fornecedores. Clique num grupo para ver só os fornecedores dele mais abaixo.</p>
-          </div>
-          <button class="botao-tabela" type="button" data-alvo="composicao" aria-pressed="false">Ver tabela</button>
-        </div>
-        <div id="composicao" class="grafico-area"></div>
-      </section>
-
-      <section id="filtros" class="filtros" aria-label="Filtros dos fornecedores">
-        <div class="filtros-grupos" id="chips" role="group" aria-label="Grupo de fornecedores"></div>
-        <div class="filtros-direita">
-          <label class="campo filtros-busca">
-            <span class="oculto">Procurar fornecedor</span>
-            <input id="busca" type="search" autocomplete="off" placeholder="Procurar fornecedor ou CNPJ">
-          </label>
-          <div class="alternador" role="group" aria-label="Medir por">
-            <button type="button" data-medida="compras" aria-pressed="true">Compras</button>
-            <button type="button" data-medida="credito" aria-pressed="false">Crédito</button>
-          </div>
-        </div>
-      </section>
-
-      <div class="grade-graficos grade-fornecedores">
-        <section class="cartao grafico" aria-labelledby="tTop">
-          <div class="grafico-cab">
-            <div>
-              <h2 id="tTop">Maiores fornecedores</h2>
-              <p id="subTop" class="grafico-sub"></p>
-            </div>
-          </div>
-          <div id="top" class="grafico-area"></div>
-        </section>
-
-        <section class="cartao grafico" aria-labelledby="tMapa">
-          <div class="grafico-cab">
-            <div>
-              <h2 id="tMapa">Mapa dos fornecedores</h2>
-              <p id="subMapa" class="grafico-sub"></p>
-            </div>
-          </div>
-          <div id="mapa" class="grafico-area mapa"></div>
-        </section>
-      </div>
-
-      <section class="cartao" aria-labelledby="tTabela">
-        <div class="grafico-cab">
-          <div>
-            <h2 id="tTabela">Todos os fornecedores</h2>
-            <p id="subTabela" class="grafico-sub"></p>
-          </div>
-        </div>
-        <div class="tabela-rolagem" tabindex="0" aria-label="Todos os fornecedores">
-          <table class="tabela-painel">
-            <thead id="cabTabela"></thead>
-            <tbody id="corpoTabela"></tbody>
-          </table>
-        </div>
       </section>
     </div>
   </main>
