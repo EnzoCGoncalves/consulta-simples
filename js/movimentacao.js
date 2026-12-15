@@ -6,6 +6,8 @@
  * A lógica fica em entradas.js e cfop.js; tudo roda no navegador.
  * O relatório de fornecedores vem sozinho da Consulta em lote; um arquivo enviado aqui fica no lugar dele até
  * Limpar arquivos.
+ * Os arquivos enviados aqui, os CFOPs marcados e os campos da conta ficam guardados no navegador para a empresa
+ * (guardados.js) até Limpar arquivos: ao entrar de novo, mesmo depois de sair do sistema, tudo volta sozinho.
  */
 (function () {
   'use strict';
@@ -28,6 +30,7 @@
     corpoCfop: $('corpoCfop'),
     rodapeCfop: $('rodapeCfop'),
     erro: $('erro'),
+    guardado: $('guardado'),
     limpar: $('limpar'),
     cartaoImposto: $('cartaoImposto'),
     periodo: $('periodo'),
@@ -111,8 +114,37 @@
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
 
+  /** Põe no seu quadro um arquivo já lido por E.identificar (enviado agora ou guardado de antes). */
+  function colocar(r, nome) {
+    if (r.tipo === 'entradas') {
+      const x = r.entradas;
+      estado.entradas = x;
+      estado.nomeEnt = nome;
+      const sobre = [x.empresa, x.periodo].filter(Boolean).join(', ');
+      status('entradas', 'ok', `${nome}: ${sobre ? `${sobre}, ` : ''}${numero(x.blocos.length)} fornecedores.`);
+    } else if (r.tipo === 'saidas') {
+      // Os CFOPs de faturamento já vêm marcados; o faturamento e o ICMS deles vão para os campos.
+      const x = r.saidas;
+      estado.saidas = x;
+      estado.nomeSai = nome;
+      estado.marcados = new Set(x.cfops.filter((c) => c.entra).map((c) => c.cfop));
+      preencherComSaidas();
+      const sobre = [x.empresa, x.periodo].filter(Boolean).join(', ');
+      const n = x.cfops.length;
+      status('saidas', 'ok', `${nome}: ${sobre ? `${sobre}, ` : ''}${n} ${n === 1 ? 'CFOP' : 'CFOPs'}, ${estado.marcados.size} de faturamento.`);
+    } else {
+      const x = r.fornecedores;
+      estado.fornecedores = x;
+      estado.nomeForn = nome;
+      estado.origemForn = 'arquivo';
+      const n = x.fornecedores.length;
+      status('fornecedores', 'ok', `${nome}: ${numero(n)} ${n === 1 ? 'fornecedor' : 'fornecedores'} com CNPJ (aba “${x.aba}”).`);
+    }
+  }
+
   /** Lê os arquivos e põe cada um no seu lugar, seja qual for o quadro em que foi solto. */
   async function receber(arquivos, onde) {
+    mexeu = true;
     const erros = [];
     for (const arquivo of arquivos) {
       if (!/\.(xlsx|xlsm|xls)$/i.test(arquivo.name)) {
@@ -124,32 +156,11 @@
       status(onde, '', `Lendo ${arquivo.name}…`);
       try {
         if (!window.XLSX) throw new Error('A biblioteca de planilhas não carregou. Confira a internet e recarregue a página.');
-        const r = E.identificar(window.XLSX, new Uint8Array(await arquivo.arrayBuffer()));
+        const bytes = new Uint8Array(await arquivo.arrayBuffer());
+        const r = E.identificar(window.XLSX, bytes);
         if (r.tipo !== onde) status(onde, ...antes);
-        if (r.tipo === 'entradas') {
-          const x = r.entradas;
-          estado.entradas = x;
-          estado.nomeEnt = arquivo.name;
-          const sobre = [x.empresa, x.periodo].filter(Boolean).join(', ');
-          status('entradas', 'ok', `${arquivo.name}: ${sobre ? `${sobre}, ` : ''}${numero(x.blocos.length)} fornecedores.`);
-        } else if (r.tipo === 'saidas') {
-          // Os CFOPs de faturamento já vêm marcados; o faturamento e o ICMS deles vão para os campos.
-          const x = r.saidas;
-          estado.saidas = x;
-          estado.nomeSai = arquivo.name;
-          estado.marcados = new Set(x.cfops.filter((c) => c.entra).map((c) => c.cfop));
-          preencherComSaidas();
-          const sobre = [x.empresa, x.periodo].filter(Boolean).join(', ');
-          const n = x.cfops.length;
-          status('saidas', 'ok', `${arquivo.name}: ${sobre ? `${sobre}, ` : ''}${n} ${n === 1 ? 'CFOP' : 'CFOPs'}, ${estado.marcados.size} de faturamento.`);
-        } else {
-          const x = r.fornecedores;
-          estado.fornecedores = x;
-          estado.nomeForn = arquivo.name;
-          estado.origemForn = 'arquivo';
-          const n = x.fornecedores.length;
-          status('fornecedores', 'ok', `${arquivo.name}: ${numero(n)} ${n === 1 ? 'fornecedor' : 'fornecedores'} com CNPJ (aba “${x.aba}”).`);
-        }
+        colocar(r, arquivo.name);
+        guardarArquivo(r.tipo, arquivo.name, bytes);
       } catch (e) {
         status(onde, ...antes);
         erros.push(`${arquivo.name}: ${e && e.message ? e.message : e}`);
@@ -157,15 +168,17 @@
     }
     mostrarErro(erros.join('\n'));
     atualizar();
+    guardarCampos(); // o Acompanhamento de Saídas preenche o faturamento e marca os CFOPs
   }
 
   /**
    * Põe no quadro o relatório da Consulta em lote, se houver (e esvazia o quadro se ela não tiver mais resultado).
    * Arquivo enviado aqui fica no lugar. Devolve true se o quadro mudou.
+   * v: o relatório (o que a moldura das abas tem, se não for dado; o guardado no navegador, ao entrar de novo).
    */
-  function usarConsulta() {
+  function usarConsulta(v) {
     if (estado.origemForn === 'arquivo' || !window.AbaDoSite || !window.AbaDoSite.ler) return false;
-    const v = window.AbaDoSite.ler(CHAVE_CONSULTA);
+    if (v === undefined) v = window.AbaDoSite.ler(CHAVE_CONSULTA);
     if (!v) {
       if (estado.origemForn !== 'consulta') return false;
       Object.assign(estado, { fornecedores: null, nomeForn: '', origemForn: '' });
@@ -188,6 +201,10 @@
 
   /** Tira os arquivos enviados, o resultado e o faturamento; o relatório volta a ser o da Consulta em lote, se houver. */
   function limpar() {
+    mexeu = true;
+    clearTimeout(esperaCampos);
+    if (guardados) guardados.apagar(...Object.values(G_ARQUIVO), G_CAMPOS);
+    Object.keys(noNavegador).forEach((tipo) => (noNavegador[tipo] = false));
     Object.assign(estado, { fornecedores: null, entradas: null, saidas: null, nomeForn: '', nomeEnt: '', nomeSai: '', origemForn: '', cruz: null, cred: null });
     estado.abertos.clear();
     estado.marcados.clear();
@@ -198,7 +215,8 @@
     el.faturamento.value = '';
     el.deducoes.value = '';
     el.busca.value = '';
-    usarConsulta();
+    // Volta ao relatório da Consulta em lote: o de agora, ou o guardado de lá se ela ainda não abriu nesta visita.
+    usarConsulta(window.AbaDoSite && window.AbaDoSite.ler && window.AbaDoSite.ler(CHAVE_CONSULTA) === undefined ? consultaGuardada : undefined);
     el.corpo.replaceChildren();
     el.rodape.replaceChildren();
     atualizar();
@@ -223,6 +241,7 @@
 
   function atualizar() {
     el.limpar.hidden = estado.origemForn !== 'arquivo' && !estado.entradas && !estado.saidas;
+    mostrarGuardado();
     estado.cruz = null;
     estado.cred = null;
     if (!estado.fornecedores || !estado.entradas) {
@@ -392,6 +411,7 @@
   function marcarCfop(cfop, entra) {
     if (entra) estado.marcados.add(cfop);
     else estado.marcados.delete(cfop);
+    guardarCampos();
     const caixa = document.getElementById(`cfop-${cfop}`);
     if (caixa) caixa.closest('tr').classList.toggle('desmarcado', !entra);
     preencherComSaidas();
@@ -645,8 +665,14 @@
     [el.aliquota, true],
     [el.pctSimples, true],
   ]) {
-    input.addEventListener('input', recalcular);
-    input.addEventListener('change', () => formatarCampo(input, pct));
+    input.addEventListener('input', () => {
+      recalcular();
+      guardarCampos();
+    });
+    input.addEventListener('change', () => {
+      formatarCampo(input, pct);
+      guardarCampos();
+    });
   }
   el.notasImposto.replaceChildren(...E.NOTAS_CBS_IBS.map((t) => celula('li', t)));
   el.busca.addEventListener('input', () => estado.cred && mostrarTabela(parametros()));
@@ -655,6 +681,91 @@
   el.baixar.addEventListener('click', baixar);
   el.limpar.addEventListener('click', limpar);
 
+  // ---------------------------------------------------------------- guardado neste navegador
+
+  /** O que fica guardado para a empresa (guardados.js), quando o login terminar. */
+  let guardados = null;
+  /** A pessoa já enviou ou limpou algo nesta página: o que estava guardado não volta por cima. */
+  let mexeu = false;
+  let esperaCampos = 0;
+  /** O relatório da Consulta em lote guardado lá (para quando ela ainda não abriu nesta visita). */
+  let consultaGuardada;
+  const G_ARQUIVO = { fornecedores: 'mov:fornecedores', entradas: 'mov:entradas', saidas: 'mov:saidas' };
+  const G_CAMPOS = 'mov:campos';
+  /** Quais arquivos da tela estão guardados de fato (o navegador pode recusar: janela anônima, espaço cheio). */
+  const noNavegador = { fornecedores: false, entradas: false, saidas: false };
+
+  function mostrarGuardado() {
+    const tem =
+      (estado.origemForn === 'arquivo' && noNavegador.fornecedores) || (estado.entradas && noNavegador.entradas) || (estado.saidas && noNavegador.saidas);
+    el.guardado.textContent = tem
+      ? 'Os arquivos ficam guardados neste navegador para a sua empresa. Continuam aqui mesmo depois de sair do sistema, até alguém clicar em Limpar arquivos.'
+      : '';
+    el.guardado.hidden = !tem;
+  }
+
+  async function guardarArquivo(tipo, nome, bytes) {
+    if (!guardados || !G_ARQUIVO[tipo]) return;
+    const em = await guardados.gravar(G_ARQUIVO[tipo], { nome, bytes });
+    noNavegador[tipo] = !!em;
+    mostrarGuardado();
+  }
+
+  /** Guarda os CFOPs marcados e os campos da conta (um pouco depois de parar de digitar). */
+  function guardarCampos() {
+    clearTimeout(esperaCampos);
+    esperaCampos = setTimeout(() => {
+      if (!guardados) return;
+      guardados.gravar(G_CAMPOS, {
+        faturamento: el.faturamento.value,
+        deducoes: el.deducoes.value,
+        aliquota: el.aliquota.value,
+        pctSimples: el.pctSimples.value,
+        marcados: [...estado.marcados],
+      });
+    }, 400);
+  }
+
+  /** Ao abrir a aba: traz de volta os arquivos, os CFOPs marcados e os campos que a empresa deixou da outra vez. */
+  async function restaurar() {
+    const r = await window.Sessao.pronto;
+    if (!r || !window.Guardados) return;
+    guardados = window.Guardados.abrir(r.perfil.empresa.id);
+    const tipos = Object.keys(G_ARQUIVO);
+    const [campos, consulta, ...arquivos] = await Promise.all([G_CAMPOS, CHAVE_CONSULTA, ...tipos.map((t) => G_ARQUIVO[t])].map((n) => guardados.ler(n)));
+    if (mexeu) return;
+    const estragados = [];
+    arquivos.forEach((g, i) => {
+      if (!g || !g.bytes) return;
+      try {
+        if (!window.XLSX) throw new Error('sem a biblioteca de planilhas');
+        const lido = E.identificar(window.XLSX, new Uint8Array(g.bytes));
+        if (lido.tipo !== tipos[i]) throw new Error(`guardado como ${tipos[i]}, mas é ${lido.tipo}`);
+        colocar(lido, g.nome || 'Planilha');
+        noNavegador[tipos[i]] = true;
+      } catch (e) {
+        console.warn('Arquivo guardado:', e);
+        if (window.XLSX) estragados.push(G_ARQUIVO[tipos[i]]); // sem a biblioteca, tenta de novo da próxima vez
+      }
+    });
+    if (estragados.length) guardados.apagar(...estragados);
+    // O relatório da Consulta em lote guardado lá, se ela ainda não abriu (e entregou o de agora) nesta visita.
+    consultaGuardada = consulta || undefined;
+    if (!estado.fornecedores && consulta && window.AbaDoSite && window.AbaDoSite.ler && window.AbaDoSite.ler(CHAVE_CONSULTA) === undefined) {
+      usarConsulta(consulta);
+    }
+    if (campos) {
+      if (estado.saidas && Array.isArray(campos.marcados)) {
+        const existem = new Set(estado.saidas.cfops.map((c) => c.cfop));
+        estado.marcados = new Set(campos.marcados.filter((c) => existem.has(c)));
+      }
+      for (const nome of ['faturamento', 'deducoes', 'aliquota', 'pctSimples']) {
+        if (typeof campos[nome] === 'string') el[nome].value = campos[nome];
+      }
+    }
+    atualizar();
+  }
+
   // O relatório da Consulta em lote: o que já existe ao abrir esta aba e cada mudança depois.
   const CHAVE_CONSULTA = 'relatorio-consulta';
   const CHAVE_PAINEL = 'painel-tributario';
@@ -662,4 +773,5 @@
     if (e.detail === CHAVE_CONSULTA && usarConsulta()) atualizar();
   });
   if (usarConsulta()) atualizar();
+  restaurar();
 })();

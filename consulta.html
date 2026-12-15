@@ -46,6 +46,7 @@
       </form>
       <div id="avisoNovo" role="status" hidden></div>
       <div id="resumo" class="resumo" hidden></div>
+      <p id="guardado" class="dica" hidden></p>
       <button id="limparArquivo" class="botao" type="button" style="margin-top:12px" hidden>Limpar arquivo</button>
       <div id="erro" class="erro-caixa" role="alert" hidden></div>
     </section>
@@ -143,7 +144,7 @@
   </main>
 
   <footer class="conteudo">
-    <p>A planilha é lida e gerada no seu próprio navegador; só os números de CNPJ são enviados às APIs públicas (Minha Receita; reservas: BrasilAPI e CNPJá). Os resultados ficam salvos para a sua empresa até a próxima data de vencimento, e só os usuários dela os veem.</p>
+    <p>A planilha é lida e gerada no seu próprio navegador e fica guardada nele, para a sua empresa, até você clicar em Limpar arquivo; só os números de CNPJ são enviados às APIs públicas (Minha Receita; reservas: BrasilAPI e CNPJá). Os resultados ficam salvos para a sua empresa até a próxima data de vencimento, e só os usuários dela os veem.</p>
     <p>Este site usa as cópias públicas dos dados abertos do CNPJ da Receita Federal, atualizadas periodicamente: não é uma consulta em tempo real. A consulta no portal da Receita é opcional: abre numa janela dentro do site, que repassa os pedidos ao portal; o site clica em Consultar e é você quem resolve o captcha, se aparecer.</p>
   </footer>
 
@@ -161,6 +162,7 @@
   <script src="js/nucleo.js"></script>
   <script src="js/relatorio.js"></script>
   <script src="js/base.js"></script>
+  <script src="js/guardados.js"></script>
   <script src="js/leitor.js"></script>
   <script src="js/optantes.js"></script>
   <script src="js/app.js"></script>

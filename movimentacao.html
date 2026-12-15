@@ -64,6 +64,7 @@
         </div>
       </div>
       <p class="dica">Pode arrastar todas de uma vez: o site descobre qual é qual. O Acompanhamento de Entradas não mostra o CNPJ, então o cruzamento é pelo nome do fornecedor.</p>
+      <p id="guardado" class="dica" hidden></p>
       <div class="acoes" style="margin-top:12px">
         <button id="limpar" class="botao" type="button" hidden>Limpar arquivos</button>
       </div>
@@ -171,7 +172,7 @@
   </main>
 
   <footer class="conteudo">
-    <p>As planilhas são lidas e cruzadas no seu próprio navegador: nada é enviado nem fica salvo.</p>
+    <p>As planilhas são lidas e cruzadas no seu próprio navegador: nada é enviado ao servidor. Elas ficam guardadas neste navegador, para a sua empresa, até você clicar em Limpar arquivos.</p>
   </footer>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"
@@ -189,6 +190,7 @@
   <script src="js/relatorio.js"></script>
   <script src="js/cfop.js"></script>
   <script src="js/entradas.js"></script>
+  <script src="js/guardados.js"></script>
   <script src="js/movimentacao.js"></script>
 </body>
 </html>

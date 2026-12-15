@@ -3,7 +3,8 @@
  * index.html é só a moldura: cada aba (Consulta em lote, Entradas e Faturamento, Painel Tributário, Administração) abre numa janela
  * dentro dela na primeira vez e depois fica aberta, escondida, enquanto a pessoa está em outra aba. Trocar de aba só
  * mostra outra janela: a planilha enviada, os resultados, o que foi digitado e até uma consulta em andamento continuam
- * lá. Recarregar a página (F5) ou sair do sistema começa tudo de novo.
+ * lá. Recarregar a página (F5) ou sair do sistema fecha as janelas; os arquivos enviados voltam porque ficam guardados
+ * no navegador para a empresa (js/guardados.js) até alguém clicar em Limpar.
  *
  * Este arquivo vai na moldura (index.html, <html data-casca>) e no começo do <head> de cada aba:
  * - aba aberta sozinha (endereço digitado, favorito): vai para a moldura já nessa aba;
@@ -67,7 +68,8 @@
       else quadro.focus();
     }
 
-    function mostrar(nome, levarFoco) {
+    /** A janela da aba, aberta agora se ainda não estava (escondida, até mostrar). */
+    function quadroDa(nome) {
       let quadro = quadros.get(nome);
       if (!quadro) {
         quadro = document.createElement('iframe');
@@ -80,6 +82,11 @@
         document.body.append(quadro);
         quadros.set(nome, quadro);
       }
+      return quadro;
+    }
+
+    function mostrar(nome, levarFoco) {
+      const quadro = quadroDa(nome);
       ativa = nome;
       for (const [n, q] of quadros) q.classList.toggle('ativa', n === nome);
       try {
@@ -115,6 +122,10 @@
         }
       },
       ler: (chave) => dados.get(chave),
+      /** Abre a aba escondida, sem trocar de aba (ex.: o Painel pede Entradas e Faturamento, que traz o que estava guardado). */
+      carregar(nome) {
+        if (Object.prototype.hasOwnProperty.call(ABAS, nome)) quadroDa(nome);
+      },
     };
     window.addEventListener('popstate', () => mostrar(abaDaUrl(), true));
     window.addEventListener('hashchange', () => abaDaUrl() !== ativa && mostrar(abaDaUrl(), true));
@@ -149,6 +160,8 @@
     publicar: (chave, valor) => moldura.publicar(chave, valor),
     /** O valor que outra aba deixou (undefined se nenhuma deixou). */
     ler: (chave) => moldura.ler(chave),
+    /** Abre outra aba escondida, para ela trabalhar sem a pessoa sair desta. */
+    carregar: (aba) => moldura.carregar(aba),
   };
 
   document.addEventListener('click', (ev) => {

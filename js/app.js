@@ -1,6 +1,7 @@
 /*
  * Interface da Consulta em lote (consulta.html): uma planilha por vez, mais os CNPJs digitados no formulário.
- * A lógica (CNPJ, APIs, Excel) fica em nucleo.js; os resultados salvos, no servidor, em base.js.
+ * A lógica (CNPJ, APIs, Excel) fica em nucleo.js; os resultados salvos, no servidor, em base.js; a planilha guardada
+ * no navegador até Limpar arquivo, em guardados.js.
  */
 (function () {
   'use strict';
@@ -14,6 +15,7 @@
     arquivo: $('arquivo'),
     modelo: $('modelo'),
     resumo: $('resumo'),
+    guardado: $('guardado'),
     limparArquivo: $('limparArquivo'),
     erro: $('erro'),
     iniciar: $('iniciar'),
@@ -77,7 +79,13 @@
     perfil: null, // usuário logado (para o registro de uso)
     receitaContada: new Set(), // resultados da Receita já registrados no uso (cnpj:instante)
     ocupado: false, // lendo a planilha
+    bytesArquivo: null, // a planilha enviada, para guardar no navegador
   };
+
+  /** O que fica guardado neste navegador para a empresa (guardados.js), quando o login terminar. */
+  let guardados = null;
+  const G_CONSULTA = 'consulta'; // a planilha, os CNPJs digitados e se já foi consultada
+  const G_RELATORIO = 'relatorio-consulta'; // o relatório que vai para Entradas e Faturamento
 
   /** Abre a base da empresa assim que o login é confirmado. null se foi para a tela de login. */
   const basePronta = (async () => {
@@ -85,6 +93,7 @@
     if (!r) return null;
     estado.perfil = r.perfil;
     estado.empresa = r.perfil.empresa;
+    if (window.Guardados) guardados = window.Guardados.abrir(r.perfil.empresa.id);
     B.lerClique(window.Sessao.obterCliente()).then((c) => (estado.clique = c.clique));
     estado.base = await B.abrir({
       sb: window.Sessao.obterCliente(),
@@ -208,6 +217,9 @@
       }
       if (!(await basePronta)) return;
       await prepararLinhas(arquivo.name, lido);
+      estado.bytesArquivo = dados;
+      if (guardados) guardados.apagar(G_RELATORIO); // planilha nova: o relatório antigo não vale mais
+      guardar();
     } catch (e) {
       mostrarErro(e && e.message ? e.message : 'Não consegui ler esta planilha.');
     } finally {
@@ -319,7 +331,9 @@
    */
   function limparArquivo() {
     if (estado.rodando || estado.ocupado || estado.verificacao.rodando) return;
-    Object.assign(estado, { nomeArquivo: '', nomeAba: '', linhas: [], consultas: new Map(), receita: new Map(), executou: false, cancelado: false, filtro: '' });
+    Object.assign(estado, { nomeArquivo: '', nomeAba: '', linhas: [], consultas: new Map(), receita: new Map(), executou: false, cancelado: false, filtro: '', bytesArquivo: null });
+    if (guardados) guardados.apagar(G_CONSULTA, G_RELATORIO);
+    mostrarGuardado(0);
     indexar();
     el.resumo.replaceChildren();
     el.resumo.hidden = true;
@@ -329,6 +343,101 @@
     renderizarTabela();
     atualizarBotoes();
     el.arquivo.focus();
+  }
+
+  // ------------------------------------------------------------ guardado neste navegador
+
+  /*
+   * A planilha e os CNPJs digitados ficam guardados no navegador (guardados.js) para a empresa, até Limpar arquivo:
+   * ao entrar de novo, mesmo depois de sair do sistema, eles voltam para a tela com os resultados já salvos no
+   * servidor, sem consultar nada. O que ainda não tinha resultado fica para "Consultar pendentes".
+   */
+
+  /** Avisa, embaixo do resumo, desde quando o que está na tela está guardado (0 = não está). */
+  function mostrarGuardado(em) {
+    if (!el.guardado) return;
+    el.guardado.textContent = em
+      ? `Guardado neste navegador para a sua empresa (${window.Guardados.quando(em)}). Continua aqui mesmo depois de sair do sistema, até alguém clicar em Limpar arquivo.`
+      : '';
+    el.guardado.hidden = !em;
+  }
+
+  /** Guarda o que está na tela: a planilha, os CNPJs digitados e se a consulta já foi feita. */
+  async function guardar() {
+    if (!guardados) return;
+    const digitados = estado.linhas.filter((l) => l.digitado).map((l) => ({ cnpj: l.cnpj, nome: l.empresa || '' }));
+    if (!estado.bytesArquivo && !digitados.length) return;
+    const em = await guardados.gravar(G_CONSULTA, { nome: estado.nomeArquivo, bytes: estado.bytesArquivo, digitados, consultou: estado.executou });
+    if (estado.linhas.length) mostrarGuardado(em); // se limparam enquanto gravava, o aviso não volta
+  }
+
+  /** Põe na tabela os resultados já salvos para a empresa, sem consultar nada. Devolve quantos CNPJs tinham. */
+  function usarSalvos() {
+    let n = 0;
+    for (const cnpj of estado.unicos) {
+      const c = estado.base.lerConsulta(cnpj);
+      if (!c) continue;
+      estado.consultas.set(cnpj, c);
+      n++;
+    }
+    // Mesma regra da consulta: um Simples mais novo que contradiz a Receita manda a empresa de volta para a verificação.
+    for (const [raiz, r] of [...estado.receita]) if (!daSessao(r) && semConfirmacao(raiz, r)) estado.receita.delete(raiz);
+    if (n) estado.executou = true;
+    nomearDigitados();
+    return n;
+  }
+
+  /** Traz de volta o que a empresa deixou guardado neste navegador (ao abrir a aba). */
+  async function restaurar() {
+    if (!guardados || estado.linhas.length || estado.rodando || estado.ocupado) return;
+    estado.ocupado = true;
+    atualizarBotoes();
+    let g = null;
+    try {
+      g = await guardados.ler(G_CONSULTA);
+      if (!g) return;
+      if (g.bytes) {
+        if (!bibliotecasCarregadas()) return;
+        const dados = new Uint8Array(g.bytes);
+        const lido = N.lerPlanilha(window.XLSX, dados);
+        if (!lido.linhas.length) throw new Error('planilha guardada sem linhas');
+        await prepararLinhas(g.nome || 'Planilha', lido);
+        estado.bytesArquivo = dados;
+      }
+      const novos = [];
+      for (const d of Array.isArray(g.digitados) ? g.digitados : []) {
+        const t = d && N.tratarCnpj(String(d.cnpj || ''));
+        if (!t || !t.valido || estado.porCnpj.has(t.cnpj) || novos.includes(t.cnpj)) continue;
+        const linha = estado.linhas.reduce((m, l) => Math.max(m, l.linhaExcel), 0) + 1;
+        const nome = String(d.nome || '').trim().slice(0, 200);
+        estado.linhas.push({ linhaExcel: linha, empresa: nome, cnpj: t.cnpj, cnpjBruto: t.cnpj, valido: true, digitado: true, tr: null, consultando: false });
+        novos.push(t.cnpj);
+      }
+      if (!estado.linhas.length) throw new Error('nada guardado para mostrar');
+      if (novos.length) {
+        indexar();
+        await trazerSalvos(novos);
+      }
+      if (g.consultou) usarSalvos();
+      // Sem nenhum resultado salvo valendo (venceram), o relatório guardado de antes também não vale.
+      if (!estado.executou) guardados.apagar(G_RELATORIO);
+      renderizarTabela();
+      mostrarGuardado(g.em);
+    } catch (e) {
+      console.warn('Planilha guardada:', e);
+      Object.assign(estado, { nomeArquivo: '', nomeAba: '', linhas: [], consultas: new Map(), receita: new Map(), executou: false, filtro: '', bytesArquivo: null });
+      indexar();
+      el.resumo.replaceChildren();
+      el.resumo.hidden = true;
+      renderizarTabela();
+      if (g) {
+        guardados.apagar(G_CONSULTA, G_RELATORIO);
+        mostrarErro('Não deu para abrir a planilha que estava guardada. Envie de novo.');
+      }
+    } finally {
+      estado.ocupado = false;
+      atualizarBotoes();
+    }
   }
 
   // ------------------------------------------------------------ o que falta consultar
@@ -879,6 +988,7 @@
       for (const l of estado.linhas) if (l.tr) atualizarLinhaTabela(l);
       atualizarBotoes();
       contarSalvos();
+      guardar(); // da próxima vez, a planilha volta já com os resultados
     }
   }
 
@@ -940,7 +1050,13 @@
         return;
       }
     }
-    if (vez === vezPublicacao) window.AbaDoSite.publicar(CHAVE_RELATORIO, valor);
+    if (vez !== vezPublicacao) return;
+    window.AbaDoSite.publicar(CHAVE_RELATORIO, valor);
+    // Guardado também, para Entradas e Faturamento achar o relatório quando abrir antes desta aba (ao entrar de novo).
+    if (guardados) {
+      if (valor) guardados.gravar(G_RELATORIO, { bytes: valor.bytes, arquivo: valor.arquivo });
+      else guardados.apagar(G_RELATORIO);
+    }
   }
 
   async function baixarModelo(ev) {
@@ -1063,7 +1179,7 @@
 
   /**
    * Adicionar e consultar: o CNPJ entra no fim da tabela (com ou sem planilha) e só ele é consultado na hora.
-   * Não fica salvo como lista: Limpar arquivo ou outra planilha tiram ele da tela, como o resto.
+   * Fica guardado no navegador junto com a planilha; Limpar arquivo ou outra planilha tiram ele da tela, como o resto.
    */
   async function adicionarCnpj(ev) {
     ev.preventDefault();
@@ -1097,6 +1213,7 @@
     }
     renderizarTabela();
     atualizarBotoes();
+    guardar();
     el.formNovo.reset();
     el.novoCnpj.focus();
     const quem = nome || N.formatarCnpj(lido.cnpj);
@@ -1137,6 +1254,6 @@
   basePronta.then((base) => {
     if (!base) return;
     atualizarBotoes();
-    contarSalvos();
+    restaurar().then(contarSalvos);
   });
 })();
