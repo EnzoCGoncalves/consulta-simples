@@ -73,21 +73,42 @@
   const CAMPOS_PERFIL = 'id, nome, email, papel, trocar_senha, empresa:empresas(id, nome, cnpj, ativa, ativa_ate)';
   const CAMPOS_PERFIL_ANTIGOS = 'id, nome, email, papel, trocar_senha, empresa:empresas(id, nome, cnpj, ativa)'; // antes de 5-fase3.sql
 
-  /** Empresa em que o administrador está trabalhando ('' = a própria), guardada neste navegador. */
+  /*
+   * Empresa em que o administrador está trabalhando ('' = a própria). Cada guia do navegador fica com a sua
+   * (sessionStorage, que as abas do site dentro da guia dividem): trocar de empresa numa guia não muda a outra, nem as
+   * abas que ainda vão abrir nela. A última escolha fica também no navegador (localStorage): uma guia nova começa nela.
+   */
   const CHAVE_TRABALHO = 'consultaSimples:trabalharEm';
   function lerTrabalho() {
     try {
-      return localStorage.getItem(CHAVE_TRABALHO) || '';
+      const daGuia = sessionStorage.getItem(CHAVE_TRABALHO);
+      if (daGuia !== null) return daGuia;
+      const ultima = localStorage.getItem(CHAVE_TRABALHO) || '';
+      sessionStorage.setItem(CHAVE_TRABALHO, ultima); // a guia fica nesta empresa até trocar nela
+      return ultima;
     } catch (e) {
-      return '';
+      return ''; // navegador sem armazenamento: fica na própria empresa
     }
   }
   function guardarTrabalho(id) {
+    try {
+      sessionStorage.setItem(CHAVE_TRABALHO, id || '');
+    } catch (e) {
+      // sem armazenamento da guia: vale o do navegador
+    }
     try {
       if (id) localStorage.setItem(CHAVE_TRABALHO, id);
       else localStorage.removeItem(CHAVE_TRABALHO);
     } catch (e) {
       // navegador sem localStorage: fica na própria empresa
+    }
+  }
+  /** Entrou de novo pela tela de login: a guia esquece a empresa de antes e começa na última escolhida (a própria, depois de Sair). */
+  function novaEntrada() {
+    try {
+      sessionStorage.removeItem(CHAVE_TRABALHO);
+    } catch (e) {
+      // nada guardado na guia
     }
   }
 
@@ -96,8 +117,9 @@
    * Empresa que não existe mais: volta para a própria.
    */
   async function aplicarTrabalho(sb, perfil) {
+    if (perfil.papel !== 'admin') return;
     const id = lerTrabalho();
-    if (perfil.papel !== 'admin' || !id || id === perfil.empresa.id) return;
+    if (!id || id === perfil.empresa.id) return;
     const buscar = (campos) => sb.from('empresas').select(campos).eq('id', id).maybeSingle();
     let r = await buscar('id, nome, cnpj, ativa, ativa_ate');
     if (r.error && r.error.code === '42703') r = await buscar('id, nome, cnpj, ativa');
@@ -323,6 +345,6 @@
   }
 
   const nivel = document.documentElement.dataset.exigir;
-  window.Sessao = { VOLTA, problemaConfig, obterCliente, carregarPerfil, registrarUso, sair, irParaLogin, paraBR, trabalharEm, pronto: null };
+  window.Sessao = { VOLTA, problemaConfig, obterCliente, carregarPerfil, registrarUso, sair, irParaLogin, paraBR, trabalharEm, novaEntrada, pronto: null };
   window.Sessao.pronto = nivel ? exigir(nivel === 'admin') : Promise.resolve(null);
 })();

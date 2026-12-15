@@ -130,6 +130,7 @@
         avisar('erro', mensagemLogin(error));
       } else {
         el.senha.value = '';
+        S.novaEntrada(); // a guia não continua na empresa de antes de sair
         r = await S.carregarPerfil();
         // registra a entrada (espera no máximo 1,5 s para não atrasar)
         if (r.perfil) await Promise.race([S.registrarUso(r.perfil, 'login', { pagina: 'login' }), new Promise((ok) => setTimeout(ok, 1500))]);
