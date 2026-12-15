@@ -34,6 +34,13 @@
     cliqueX: $('cliqueX'),
     cliqueY: $('cliqueY'),
     avisoClique: $('avisoClique'),
+    zonaImportar: $('zonaImportar'),
+    arquivoImportar: $('arquivoImportar'),
+    importarLista: $('importarLista'),
+    importarLinhas: $('importarLinhas'),
+    importarCarregar: $('importarCarregar'),
+    importarLimpar: $('importarLimpar'),
+    avisoImportar: $('avisoImportar'),
   };
   const B = window.Base;
 
@@ -189,6 +196,13 @@
     caixa(el.avisoLista, 'ok', typeof mensagem === 'string' ? mensagem : '');
     estado.empresas = r.data.map((e) => Object.assign({}, e, { perfis: e.perfis || [] }));
     desenhar();
+    // A lista de empresas mudou: atualiza as caixas de escolha dos relatórios a carregar.
+    for (const it of importar.itens) {
+      if (!it.select) continue;
+      opcoesEmpresa(it.select, it.empresaId);
+      it.empresaId = it.select.value;
+    }
+    if (importar.itens.length) atualizarImportar();
   }
 
   /** Etiqueta do acesso até: nada (sem data), "Até ...", "Vence em ..." ou "Acesso vencido". */
@@ -527,6 +541,262 @@
   });
 
   el.busca.addEventListener('input', desenhar);
+
+  // ------------------------------------------------------------ carregar relatórios prontos
+
+  /*
+   * O relatório de fornecedores que o site gerou volta a ser resultado salvo da empresa escolhida (importar.js): vários
+   * de uma vez, cada um numa empresa. A biblioteca de planilhas só é baixada quando o primeiro relatório chega.
+   */
+  const importar = { itens: [], rodando: false, lendo: new Set() };
+  let xlsxPromessa = null;
+
+  function carregarXLSX() {
+    if (window.XLSX) return Promise.resolve(window.XLSX);
+    if (!xlsxPromessa) {
+      xlsxPromessa = new Promise((ok, falha) => {
+        const s = document.createElement('script');
+        s.src = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+        s.integrity = 'sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT';
+        s.crossOrigin = 'anonymous';
+        s.onload = () => (window.XLSX ? ok(window.XLSX) : s.onerror());
+        s.onerror = () => {
+          xlsxPromessa = null;
+          s.remove();
+          falha(new Error('Não deu para carregar o leitor de planilhas. Confira a internet e tente de novo.'));
+        };
+        document.head.append(s);
+      });
+    }
+    return xlsxPromessa;
+  }
+
+  /** As empresas na caixa de escolha de cada relatório (mantém a escolhida). */
+  function opcoesEmpresa(select, escolhida) {
+    const minha = propria().id;
+    select.replaceChildren(
+      h('option', { value: '' }, 'Escolha a empresa…'),
+      ...estado.empresas.map((e) =>
+        h('option', { value: e.id }, `${e.nome}${e.id === minha ? ' (sua empresa)' : ''}${e.ativa ? '' : ' (suspensa)'}`)
+      )
+    );
+    select.value = estado.empresas.some((e) => e.id === escolhida) ? escolhida : '';
+  }
+
+  const datasDoRelatorio = (rel) => {
+    const datas = [...new Set(rel.linhas.map((l) => l.consultadoEm).filter(Boolean))].sort();
+    if (!datas.length) return '—';
+    return datas.length === 1 ? B.paraBR(datas[0]) : `${B.paraBR(datas[0])} a ${B.paraBR(datas[datas.length - 1])}`;
+  };
+
+  /** Texto do que aconteceu ao carregar. */
+  function descreverCarga(r) {
+    const partes = [`${milhar(r.salvos)} ${r.salvos === 1 ? 'resultado salvo' : 'resultados salvos'} no banco da empresa`];
+    if (r.receita) partes.push(`${milhar(r.receita)} ${r.receita === 1 ? 'empresa' : 'empresas'} com o IBS e a CBS da Consulta Optantes`);
+    if (r.maisNovos) partes.push(`${milhar(r.maisNovos)} a empresa já tinha mais ${r.maisNovos === 1 ? 'novo' : 'novos'}`);
+    const fora = r.vencidos + r.naoBate + r.semResultado;
+    if (fora) partes.push(`${milhar(fora)} ${fora === 1 ? 'fica' : 'ficam'} para consultar${r.vencidos ? ` (${milhar(r.vencidos)} já ${r.vencidos === 1 ? 'venceu' : 'venceram'})` : ''}`);
+    partes.push(r.guardado ? 'planilha pronta neste navegador' : 'a planilha não coube neste navegador (a empresa envia de novo)');
+    return `${partes.join('; ')}.`;
+  }
+
+  function linhaImportar(item) {
+    item.select = h('select', { 'aria-label': `Empresa do relatório ${item.nome}` });
+    opcoesEmpresa(item.select, item.empresaId);
+    item.select.addEventListener('change', () => {
+      item.empresaId = item.select.value;
+      item.escolhaAuto = false;
+      atualizarImportar();
+    });
+    item.situacao = h('td', { class: 'importar-situacao' });
+    item.acao = h('td', { class: 'importar-acao' });
+    const rel = item.relatorio;
+    item.tr = h(
+      'tr',
+      null,
+      h('td', null, h('div', { class: 'importar-nome' }, item.nome), rel && rel.arquivo ? h('div', { class: 'dica', style: 'margin:0' }, `Planilha: ${rel.arquivo}`) : null),
+      h('td', { class: 'num' }, rel ? milhar(rel.linhas.length) : '—'),
+      h('td', { class: 'num' }, rel ? datasDoRelatorio(rel) : '—'),
+      h('td', null, rel ? item.select : '—'),
+      item.situacao,
+      item.acao
+    );
+    return item.tr;
+  }
+
+  /** Situação de cada relatório e o botão de carregar, conforme as escolhas. */
+  function atualizarImportar() {
+    const contagem = new Map();
+    for (const it of importar.itens) if (it.relatorio && it.empresaId && it.estado !== 'feito') contagem.set(it.empresaId, (contagem.get(it.empresaId) || 0) + 1);
+    let prontos = 0;
+    let problema = false;
+    for (const it of importar.itens) {
+      const repetida = it.empresaId && contagem.get(it.empresaId) > 1 && it.estado !== 'feito';
+      let texto = '';
+      let classe = '';
+      if (it.estado === 'erro-leitura' || it.estado === 'erro') [texto, classe] = [it.mensagem, 'erro'];
+      else if (it.estado === 'carregando') texto = 'Carregando…';
+      else if (it.estado === 'feito') [texto, classe] = [it.mensagem, 'sim'];
+      else if (!it.empresaId) [texto, classe, problema] = ['Escolha a empresa deste relatório.', 'atencao', true];
+      else if (repetida) [texto, classe, problema] = ['Outro relatório também vai para esta empresa: escolha uma empresa diferente para cada um.', 'atencao', true];
+      else {
+        texto = it.escolhaAuto ? 'Pronto para carregar (empresa achada pelo nome do arquivo; confira).' : 'Pronto para carregar.';
+        prontos++;
+      }
+      it.situacao.className = `importar-situacao ${classe}`;
+      it.situacao.textContent = texto;
+      if (it.select) it.select.disabled = importar.rodando || it.estado === 'feito' || it.estado === 'carregando';
+      it.acao.replaceChildren();
+      if (it.estado === 'feito') {
+        const id = it.empresaId;
+        const minha = id === propria().id;
+        const entrar = h('button', { type: 'button', class: 'botao pequeno' }, id === estado.eu.empresa.id || minha ? 'Abrir' : 'Entrar nesta empresa');
+        entrar.addEventListener('click', () => {
+          entrar.disabled = true;
+          S.trabalharEm(minha ? '' : id, 'consulta');
+        });
+        it.acao.append(entrar);
+      } else if (!importar.rodando && it.estado !== 'carregando') {
+        const tirar = h('button', { type: 'button', class: 'botao pequeno', 'aria-label': `Tirar ${it.nome} da lista` }, 'Tirar');
+        tirar.addEventListener('click', () => {
+          importar.itens = importar.itens.filter((x) => x !== it);
+          it.tr.remove();
+          desenharImportar();
+        });
+        it.acao.append(tirar);
+      }
+    }
+    el.importarCarregar.disabled = importar.rodando || !prontos || problema;
+    el.importarLimpar.disabled = importar.rodando;
+    el.zonaImportar.classList.toggle('bloqueada', importar.rodando);
+    el.arquivoImportar.disabled = importar.rodando;
+  }
+
+  function desenharImportar() {
+    el.importarLista.hidden = !importar.itens.length;
+    if (!importar.itens.length) el.importarLinhas.replaceChildren();
+    atualizarImportar();
+  }
+
+  async function receberRelatorios(arquivos) {
+    if (importar.rodando) return;
+    caixa(el.avisoImportar, '', '');
+    // O mesmo arquivo de novo (ou chegando duas vezes) não entra repetido na lista.
+    const chave = (f) => `${f.name}|${f.size}|${f.lastModified}`;
+    const novos = [...arquivos].filter((f) => {
+      const k = chave(f);
+      if (importar.lendo.has(k) || importar.itens.some((it) => it.chave === k && it.estado !== 'feito')) return false;
+      importar.lendo.add(k);
+      return true;
+    });
+    if (!novos.length) return;
+    let XLSX;
+    try {
+      XLSX = await carregarXLSX();
+    } catch (e) {
+      for (const f of novos) importar.lendo.delete(chave(f));
+      return caixa(el.avisoImportar, 'erro', e.message);
+    }
+    const ocupadas = new Set(importar.itens.filter((it) => it.empresaId && it.estado !== 'feito').map((it) => it.empresaId));
+    for (const f of novos) {
+      const item = { chave: chave(f), nome: f.name, bytes: null, relatorio: null, empresaId: '', escolhaAuto: false, estado: 'pronto', mensagem: '' };
+      try {
+        if (!/\.xlsx$/i.test(f.name)) throw new Error('Envie o relatório .xlsx que o site gerou.');
+        item.bytes = new Uint8Array(await f.arrayBuffer());
+        item.relatorio = window.Importar.lerRelatorio(XLSX, item.bytes, window.Nucleo);
+        const sugerida = window.Importar.sugerirEmpresa([f.name, item.relatorio.arquivo], estado.empresas, window.Nucleo);
+        if (sugerida && !ocupadas.has(sugerida)) {
+          item.empresaId = sugerida;
+          item.escolhaAuto = true;
+          ocupadas.add(sugerida);
+        }
+      } catch (e) {
+        item.estado = 'erro-leitura';
+        item.relatorio = null;
+        item.bytes = null;
+        item.mensagem = e && e.message ? e.message : 'Não deu para ler este arquivo.';
+      }
+      importar.lendo.delete(item.chave);
+      importar.itens.push(item);
+      el.importarLinhas.append(linhaImportar(item));
+    }
+    desenharImportar();
+  }
+
+  el.arquivoImportar.addEventListener('change', () => {
+    const lista = el.arquivoImportar.files;
+    if (lista && lista.length) receberRelatorios(lista);
+    el.arquivoImportar.value = ''; // o mesmo arquivo pode ser escolhido de novo
+  });
+  ['dragover', 'drop'].forEach((tipo) => window.addEventListener(tipo, (e) => e.preventDefault()));
+  let arrasteImportar = 0;
+  el.zonaImportar.addEventListener('dragenter', (e) => {
+    e.preventDefault();
+    if (importar.rodando) return;
+    arrasteImportar++;
+    el.zonaImportar.classList.add('arrastando');
+  });
+  el.zonaImportar.addEventListener('dragleave', () => {
+    arrasteImportar = Math.max(0, arrasteImportar - 1);
+    if (!arrasteImportar) el.zonaImportar.classList.remove('arrastando');
+  });
+  el.zonaImportar.addEventListener('drop', (e) => {
+    e.preventDefault();
+    arrasteImportar = 0;
+    el.zonaImportar.classList.remove('arrastando');
+    const lista = e.dataTransfer && e.dataTransfer.files;
+    if (lista && lista.length) receberRelatorios(lista);
+  });
+
+  el.importarLimpar.addEventListener('click', () => {
+    if (importar.rodando) return;
+    importar.itens = [];
+    caixa(el.avisoImportar, '', '');
+    desenharImportar();
+  });
+
+  el.importarCarregar.addEventListener('click', async () => {
+    if (importar.rodando) return;
+    importar.rodando = true;
+    caixa(el.avisoImportar, '', '');
+    let feitos = 0;
+    let falhas = 0;
+    const fila = importar.itens.filter((it) => it.relatorio && it.empresaId && (it.estado === 'pronto' || it.estado === 'erro'));
+    for (const it of fila) {
+      it.estado = 'carregando';
+      atualizarImportar();
+      try {
+        const r = await window.Importar.carregar({
+          sb: S.obterCliente(),
+          empresaId: it.empresaId,
+          relatorio: it.relatorio,
+          bytes: it.bytes,
+          nome: it.relatorio.arquivo || it.nome,
+          XLSX: window.XLSX,
+          B,
+          N: window.Nucleo,
+          guardados: window.Guardados ? window.Guardados.abrir(it.empresaId) : null,
+        });
+        it.estado = 'feito';
+        it.mensagem = descreverCarga(r);
+        feitos++;
+      } catch (e) {
+        it.estado = 'erro';
+        it.mensagem = e && e.message ? e.message : 'Não deu para carregar. Tente de novo.';
+        falhas++;
+      }
+      atualizarImportar();
+    }
+    importar.rodando = false;
+    atualizarImportar();
+    if (feitos) {
+      caixa(
+        el.avisoImportar,
+        falhas ? 'erro' : 'ok',
+        `${plural(feitos, 'relatório carregado', 'relatórios carregados')}${falhas ? `; ${plural(falhas, 'não carregou', 'não carregaram')} (veja a situação na lista e tente de novo)` : ''}. Para ver, clique em “Entrar nesta empresa” ao lado do relatório.`
+      );
+    } else if (falhas) caixa(el.avisoImportar, 'erro', 'Nenhum relatório foi carregado: veja a situação na lista e tente de novo.');
+  });
 
   // ------------------------------------------------------------ vencimento dos resultados salvos
 

@@ -338,6 +338,13 @@ html[data-casca], html[data-casca] body { height: 100%; overflow: hidden; }
 .suave { color: var(--suave); font-size: .9rem; }
 .empresa-corpo .trabalho { align-items: center; margin: 0 0 14px; }
 
+/* Administração: relatórios prontos para carregar nas empresas. */
+table.importar-tabela td { vertical-align: middle; }
+table.importar-tabela select { max-width: 22em; font: inherit; padding: 6px 8px; border: 1px solid var(--borda); border-radius: 6px; background: var(--cartao); color: var(--texto); }
+.importar-nome { font-weight: 600; overflow-wrap: anywhere; }
+td.importar-situacao { min-width: 16em; }
+td.importar-acao { min-width: 0; white-space: nowrap; }
+
 .entrada { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; }
 .entrada .cartao { width: min(420px, 100%); padding: 28px; }
 .entrada h1 { margin: 0 0 8px; font-size: 1.5rem; }

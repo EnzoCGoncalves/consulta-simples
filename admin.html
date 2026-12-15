@@ -39,6 +39,33 @@
       <div id="avisoEmpresa" role="status" hidden></div>
     </section>
 
+    <section class="cartao" aria-labelledby="tImportar">
+      <h2 id="tImportar">Carregar relatórios prontos</h2>
+      <p class="dica" style="margin-top:0">Para adiantar várias empresas de uma vez: envie os relatórios de fornecedores que o site já gerou (o .xlsx baixado na Consulta em lote) e escolha a empresa de cada um. Os resultados vão para o banco da empresa: quem entrar nela e consultar esses fornecedores recebe o resultado na hora, sem consultar de novo, em qualquer computador. Neste navegador, a Consulta em lote e Entradas e Faturamento da empresa já abrem com o relatório.</p>
+      <label id="zonaImportar" class="zona" for="arquivoImportar">
+        <input id="arquivoImportar" class="oculto" type="file" multiple accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 17v-6"/><path d="m9.5 13.5 2.5-2.5 2.5 2.5"/>
+        </svg>
+        <span class="zona-titulo">Arraste os relatórios de fornecedores (.xlsx) para cá</span>
+        <span class="zona-sub">ou clique para escolher; pode ser vários de uma vez</span>
+      </label>
+      <div id="importarLista" hidden>
+        <div class="tabela-rolagem" tabindex="0" role="region" aria-label="Relatórios para carregar" style="margin-top:14px">
+          <table class="importar-tabela">
+            <thead><tr><th>Relatório</th><th>Fornecedores</th><th>Consultado em</th><th>Empresa</th><th>Situação</th><th><span class="oculto">Ações</span></th></tr></thead>
+            <tbody id="importarLinhas"></tbody>
+          </table>
+        </div>
+        <div class="acoes" style="margin-top:12px">
+          <button id="importarCarregar" class="botao principal" type="button" disabled>Carregar nas empresas</button>
+          <button id="importarLimpar" class="botao" type="button">Limpar lista</button>
+        </div>
+      </div>
+      <p class="dica">Só entram os resultados que o site refaz exatamente igual ao relatório e que ainda não venceram; se a empresa já tiver um resultado mais novo, ele fica. O que ficar de fora é consultado normalmente quando alguém consultar.</p>
+      <div id="avisoImportar" role="status" hidden></div>
+    </section>
+
     <section class="cartao" aria-labelledby="tEmpresas">
       <div class="tabela-cab">
         <h2 id="tEmpresas">Empresas</h2>
@@ -109,6 +136,9 @@
   <script src="js/config.js"></script>
   <script src="js/sessao.js"></script>
   <script src="js/base.js"></script>
+  <script src="js/nucleo.js"></script>
+  <script src="js/guardados.js"></script>
+  <script src="js/importar.js"></script>
   <script src="js/admin.js"></script>
 </body>
 </html>

@@ -49,4 +49,5 @@ Abra o site: deve aparecer a tela de login. Entre com o usuário do passo 5 e ab
 - **Esqueceu a senha do administrador**: Authentication > Users > (usuário) > Send password recovery, ou crie outro usuário e repita o passo 6 com ele.
 - **A chave secreta vazou**: gere outra em Project Settings > API Keys, troque na Vercel e apague a antiga.
 - **Adiantar o trabalho de uma empresa**: na Administração, abra a empresa e clique em **Entrar nesta empresa** (ou escolha a empresa no topo do site). Você trabalha nela com o seu login, sem senha nova; o que consultar fica salvo para ela. Para voltar, use **Voltar para** na faixa amarela do topo. Precisa do `8-admin-nas-empresas.sql`.
+- **Carregar relatórios prontos em várias empresas**: na Administração, no quadro "Carregar relatórios prontos", envie os relatórios de fornecedores que o site já gerou (.xlsx) e escolha a empresa de cada um. Os resultados vão para o banco de cada empresa, sem consultar de novo. Também precisa do `8-admin-nas-empresas.sql`.
 - **Mudar as datas de vencimento dos resultados salvos**: na aba Administração, no quadro "Vencimento dos resultados salvos".
