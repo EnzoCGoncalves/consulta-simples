@@ -38,7 +38,7 @@
   const B = window.Base;
 
   const estado = {
-    eu: null, // perfil do administrador logado
+    eu: null, // perfil do administrador logado (empresa = a que ele está usando; empresaPropria = a dele, se for outra)
     empresas: [],
     abertas: new Set(), // empresas expandidas na lista
     avisos: new Map(), // empresa → mensagem de sucesso da última ação
@@ -221,8 +221,32 @@
     else el.lista.replaceChildren(...lista.map(blocoEmpresa));
   }
 
+  const propria = () => estado.eu.empresaPropria || estado.eu.empresa;
+
+  /**
+   * Entrar na empresa com o login do administrador, sem senha nova: o site abre de novo, na Consulta em lote, com os
+   * dados dela. Na empresa em que ele já está, o botão volta para a própria.
+   */
+  function blocoTrabalho(e, minha) {
+    const aqui = e.id === estado.eu.empresa.id;
+    if (aqui && minha) return null; // na própria empresa, e ela é esta: nada a fazer
+    const entrar = h('button', { type: 'button', class: aqui || minha ? 'botao' : 'botao principal' });
+    if (aqui) entrar.textContent = `Voltar para ${propria().nome}`;
+    else entrar.textContent = minha ? 'Voltar para a minha empresa' : 'Entrar nesta empresa';
+    entrar.addEventListener('click', () => {
+      entrar.disabled = true;
+      S.trabalharEm(aqui || minha ? '' : e.id, aqui || minha ? '' : 'consulta'); // voltar fica na Administração
+    });
+    const dica = aqui
+      ? 'Você está trabalhando nesta empresa agora, com o seu login de administrador.'
+      : minha
+        ? ''
+        : 'Abre a Consulta em lote, Entradas e Faturamento e o Painel desta empresa com o seu login de administrador, sem senha nova. O que você consultar fica salvo para ela; os usuários do cliente podem ser criados depois.';
+    return h('div', { class: 'acoes trabalho' }, entrar, dica ? h('p', { class: 'dica', style: 'margin:0' }, dica) : null);
+  }
+
   function blocoEmpresa(e) {
-    const minha = e.id === estado.eu.empresa.id;
+    const minha = e.id === propria().id;
     const aviso = h('div', { role: 'status' });
     caixa(aviso, 'ok', estado.avisos.get(e.id));
     const uso = estado.uso.get(e.id);
@@ -241,9 +265,10 @@
         h('span', { class: 'empresa-info' }, info),
         h('span', { class: `etiqueta ${e.ativa ? 'ativa' : 'suspensa'}` }, e.ativa ? 'Ativa' : 'Suspensa'),
         etiquetaAcesso(e),
-        minha ? h('span', { class: 'etiqueta' }, 'Administração') : null
+        minha ? h('span', { class: 'etiqueta' }, 'Administração') : null,
+        e.id === estado.eu.empresa.id && !minha ? h('span', { class: 'etiqueta ativa' }, 'Você está nela') : null
       ),
-      h('div', { class: 'empresa-corpo' }, aviso, tabelaUsuarios(e, aviso), formUsuario(e, aviso), blocoUso(e), dadosEmpresa(e, minha, aviso))
+      h('div', { class: 'empresa-corpo' }, aviso, blocoTrabalho(e, minha), tabelaUsuarios(e, aviso), formUsuario(e, aviso), blocoUso(e), dadosEmpresa(e, minha, aviso))
     );
     bloco.addEventListener('toggle', () => (bloco.open ? estado.abertas.add(e.id) : estado.abertas.delete(e.id)));
     return bloco;
@@ -484,8 +509,14 @@
       el.formEmpresa.reset();
       el.busca.value = '';
       estado.abertas.add(r.empresa.id);
-      estado.avisos.set(r.empresa.id, 'Empresa cadastrada. Agora crie os usuários dela.');
-      caixa(el.avisoEmpresa, 'ok', `${r.empresa.nome} foi cadastrada. Crie os usuários dela na lista abaixo.`);
+      estado.avisos.set(r.empresa.id, 'Empresa cadastrada. Você já pode entrar nela para adiantar o trabalho; os usuários do cliente podem ser criados quando quiser.');
+      const entrar = h('button', { type: 'button', class: 'botao principal pequeno' }, 'Entrar nesta empresa');
+      entrar.addEventListener('click', () => {
+        entrar.disabled = true;
+        S.trabalharEm(r.empresa.id, 'consulta');
+      });
+      caixa(el.avisoEmpresa, 'ok', `${r.empresa.nome} foi cadastrada. Entre nela para adiantar o trabalho, ou crie os usuários dela na lista abaixo.`);
+      el.avisoEmpresa.append(' ', entrar);
       await carregar();
       const bloco = el.lista.querySelector(`[data-id="${r.empresa.id}"]`);
       if (bloco) bloco.scrollIntoView({ behavior: 'smooth', block: 'start' });

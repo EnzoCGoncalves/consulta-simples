@@ -10,7 +10,7 @@ Esta pasta não vai para o site (está no `.vercelignore`).
 4. **SQL Editor > New query**: cole o conteúdo de `1-tabelas.sql` e clique em **Run**.
 5. **Authentication > Users > Add user > Create new user**: o seu e-mail e uma senha forte, com **Auto Confirm User** marcado.
 6. **SQL Editor**: cole `2-administrador.sql`, troque `COLOQUE-O-SEU-EMAIL-AQUI` pelo e-mail do passo 5 e clique em **Run**.
-7. **SQL Editor**: rode `3-permissoes.sql`, depois `4-fase2.sql` (lista de fornecedores, resultados salvos e datas de vencimento), `5-fase3.sql` (data de "acesso até" e registro de uso) e `6-renovacao.sql` (registro da renovação automática). Cada um, uma vez só.
+7. **SQL Editor**: rode `3-permissoes.sql`, depois `4-fase2.sql` (lista de fornecedores, resultados salvos e datas de vencimento), `5-fase3.sql` (data de "acesso até" e registro de uso), `6-renovacao.sql` (registro da renovação automática), `7-clique-automatico.sql` (clique no Consultar) e `8-admin-nas-empresas.sql` (o administrador trabalha nas empresas clientes com o próprio login). Cada um, uma vez só.
 
 ## 2. Chaves
 
@@ -48,4 +48,5 @@ Abra o site: deve aparecer a tela de login. Entre com o usuário do passo 5 e ab
   (o usuário precisa ser da empresa Foxcont).
 - **Esqueceu a senha do administrador**: Authentication > Users > (usuário) > Send password recovery, ou crie outro usuário e repita o passo 6 com ele.
 - **A chave secreta vazou**: gere outra em Project Settings > API Keys, troque na Vercel e apague a antiga.
+- **Adiantar o trabalho de uma empresa**: na Administração, abra a empresa e clique em **Entrar nesta empresa** (ou escolha a empresa no topo do site). Você trabalha nela com o seu login, sem senha nova; o que consultar fica salvo para ela. Para voltar, use **Voltar para** na faixa amarela do topo. Precisa do `8-admin-nas-empresas.sql`.
 - **Mudar as datas de vencimento dos resultados salvos**: na aba Administração, no quadro "Vencimento dos resultados salvos".

@@ -2,6 +2,10 @@
  * Login e sessão (Supabase), usado por todas as páginas.
  * Página com <html data-exigir="usuario"> (ou "admin") só aparece depois de conferir o login.
  * Quem protege os dados de verdade são as regras do banco (RLS) e a função /api/admin.
+ *
+ * O administrador trabalha em qualquer empresa com o próprio login, sem senha nova: escolhe a empresa no topo (ou em
+ * "Entrar nesta empresa", na Administração) e o site inteiro passa a usar os dados dela. A escolha fica neste
+ * navegador até ele voltar para a própria empresa ou sair. O banco só deixa por causa de supabase/8-admin-nas-empresas.sql.
  */
 (function () {
   'use strict';
@@ -69,6 +73,40 @@
   const CAMPOS_PERFIL = 'id, nome, email, papel, trocar_senha, empresa:empresas(id, nome, cnpj, ativa, ativa_ate)';
   const CAMPOS_PERFIL_ANTIGOS = 'id, nome, email, papel, trocar_senha, empresa:empresas(id, nome, cnpj, ativa)'; // antes de 5-fase3.sql
 
+  /** Empresa em que o administrador está trabalhando ('' = a própria), guardada neste navegador. */
+  const CHAVE_TRABALHO = 'consultaSimples:trabalharEm';
+  function lerTrabalho() {
+    try {
+      return localStorage.getItem(CHAVE_TRABALHO) || '';
+    } catch (e) {
+      return '';
+    }
+  }
+  function guardarTrabalho(id) {
+    try {
+      if (id) localStorage.setItem(CHAVE_TRABALHO, id);
+      else localStorage.removeItem(CHAVE_TRABALHO);
+    } catch (e) {
+      // navegador sem localStorage: fica na própria empresa
+    }
+  }
+
+  /**
+   * Administrador que escolheu outra empresa: o perfil passa a apontar para ela (empresa) e guarda a dele (empresaPropria).
+   * Empresa que não existe mais: volta para a própria.
+   */
+  async function aplicarTrabalho(sb, perfil) {
+    const id = lerTrabalho();
+    if (perfil.papel !== 'admin' || !id || id === perfil.empresa.id) return;
+    const buscar = (campos) => sb.from('empresas').select(campos).eq('id', id).maybeSingle();
+    let r = await buscar('id, nome, cnpj, ativa, ativa_ate');
+    if (r.error && r.error.code === '42703') r = await buscar('id, nome, cnpj, ativa');
+    if (r.error) return; // sem conexão: fica na própria empresa desta vez
+    if (!r.data) return guardarTrabalho('');
+    perfil.empresaPropria = perfil.empresa;
+    perfil.empresa = r.data;
+  }
+
   /** { perfil, sessao } com a empresa junto, ou { motivo } quando não dá para entrar ({ motivo: 'vencida', ate } se o acesso acabou). */
   async function carregarPerfil() {
     const problema = problemaConfig();
@@ -86,7 +124,20 @@
     if (!perfil.empresa.ativa) return { motivo: 'suspensa' };
     const ate = perfil.empresa.ativa_ate;
     if (ate && perfil.papel !== 'admin' && diasAte(ate) < 0) return { motivo: 'vencida', ate };
+    await aplicarTrabalho(sb, perfil);
     return { perfil, sessao };
+  }
+
+  /**
+   * O administrador passa a trabalhar na empresa `id` ('' ou a dele = volta para a própria) e o site abre de novo nela,
+   * na aba `aba` (index.html#aba) ou na que estiver aberta.
+   */
+  function trabalharEm(id, aba) {
+    guardarTrabalho(id || '');
+    const janela = janelaPrincipal();
+    // Recarrega de verdade: só trocar o #aba não abriria as abas de novo com a outra empresa.
+    if (aba) janela.history.replaceState(null, '', aba === 'consulta' ? 'index.html' : `index.html#${aba}`);
+    janela.location.reload();
   }
 
   /**
@@ -97,10 +148,11 @@
     try {
       const d = dados || {};
       const n = (v) => Math.max(0, Math.min(100000, Math.round(Number(v) || 0)));
+      // O trabalho do administrador numa empresa cliente conta na empresa dele, não no uso do cliente.
       const { error } = await obterCliente()
         .from('uso')
         .insert({
-          empresa_id: perfil.empresa.id,
+          empresa_id: (perfil.empresaPropria || perfil.empresa).id,
           usuario_id: perfil.id,
           tipo,
           pagina: d.pagina || '',
@@ -115,6 +167,7 @@
   }
 
   async function sair() {
+    guardarTrabalho(''); // ao entrar de novo, o administrador começa na própria empresa
     try {
       await obterCliente().auth.signOut({ scope: 'local' });
     } catch (e) {
@@ -141,6 +194,7 @@
       const empresa = document.createElement('span');
       empresa.className = 'sessao-empresa';
       empresa.textContent = perfil.empresa.nome;
+      if (perfil.papel === 'admin') escolhaDeEmpresa(perfil, empresa);
       const usuario = document.createElement('span');
       usuario.className = 'sessao-usuario';
       usuario.textContent = perfil.nome;
@@ -163,8 +217,9 @@
       a.textContent = 'Administração';
       nav.appendChild(a);
     }
-    // Faltando 7 dias ou menos para acabar o acesso: aviso no topo.
-    const ate = perfil.empresa.ativa_ate;
+    if (perfil.empresaPropria) avisoDeTrabalho(perfil);
+    // Faltando 7 dias ou menos para acabar o acesso: aviso no topo (não para o administrador numa empresa cliente).
+    const ate = perfil.empresaPropria ? null : perfil.empresa.ativa_ate;
     const faltam = ate ? diasAte(ate) : -1;
     const topo = document.querySelector('header.topo .conteudo');
     if (ate && faltam >= 0 && faltam <= 7 && topo && !document.getElementById('avisoAcesso')) {
@@ -176,6 +231,72 @@
       aviso.textContent = `O acesso da sua empresa ${quando}. Fale com a Foxcont para renovar.`;
       topo.insertBefore(aviso, topo.children[1] || null);
     }
+  }
+
+  /**
+   * Para o administrador, o nome da empresa no topo vira uma lista: escolher outra abre o site nela.
+   * A lista vem do banco; até chegar (ou se falhar), fica só o nome.
+   */
+  async function escolhaDeEmpresa(perfil, nome) {
+    const propria = perfil.empresaPropria || perfil.empresa;
+    const { data, error } = await obterCliente().from('empresas').select('id, nome').order('nome');
+    if (error || !data || data.length < 2 || !nome.isConnected) return;
+    const id = 'escolhaEmpresa';
+    const rotulo = document.createElement('label');
+    rotulo.className = 'oculto';
+    rotulo.htmlFor = id;
+    rotulo.textContent = 'Trabalhar na empresa';
+    const lista = document.createElement('select');
+    lista.id = id;
+    lista.className = 'sessao-escolha';
+    const opcao = (e, texto) => {
+      const o = document.createElement('option');
+      o.value = e.id;
+      o.textContent = texto;
+      o.selected = e.id === perfil.empresa.id;
+      return o;
+    };
+    lista.append(opcao(propria, `${propria.nome} (sua empresa)`), ...data.filter((e) => e.id !== propria.id).map((e) => opcao(e, e.nome)));
+    lista.addEventListener('change', () => trabalharEm(lista.value === propria.id ? '' : lista.value));
+    const antes = nome.previousElementSibling; // "Empresa conectada:", para leitores de tela: o rótulo da lista fica no lugar
+    if (antes && antes.classList.contains('oculto')) antes.remove();
+    nome.replaceWith(rotulo, lista);
+  }
+
+  /** Faixa no topo: o administrador está numa empresa cliente (e o aviso se o banco ainda não deixa). */
+  function avisoDeTrabalho(perfil) {
+    const topo = document.querySelector('header.topo .conteudo');
+    if (!topo || document.getElementById('avisoTrabalho')) return;
+    const faixa = document.createElement('div');
+    faixa.id = 'avisoTrabalho';
+    faixa.className = 'aviso-trabalho';
+    faixa.setAttribute('role', 'status');
+    const texto = document.createElement('p');
+    const nome = document.createElement('strong');
+    nome.textContent = perfil.empresa.nome;
+    texto.append(
+      'Você está trabalhando em ',
+      nome,
+      ` com o seu login de administrador${perfil.empresa.ativa ? '' : ' (empresa suspensa)'}. O que você consultar e salvar aqui fica para ela.`
+    );
+    const voltar = document.createElement('button');
+    voltar.type = 'button';
+    voltar.className = 'botao pequeno';
+    voltar.textContent = `Voltar para ${perfil.empresaPropria.nome}`;
+    voltar.addEventListener('click', () => trabalharEm(''));
+    faixa.append(texto, voltar);
+    topo.insertBefore(faixa, topo.children[1] || null);
+    // Sem supabase/8-admin-nas-empresas.sql, o banco não deixa ler nem salvar os resultados da empresa.
+    obterCliente()
+      .rpc('admin_nas_empresas')
+      .then(({ error }) => {
+        if (!error) return;
+        const falta = document.createElement('p');
+        falta.className = 'aviso-trabalho-falta';
+        falta.textContent =
+          'Falta rodar supabase/8-admin-nas-empresas.sql no SQL Editor do Supabase. Até lá, os resultados salvos desta empresa não aparecem e o que você consultar não fica salvo para ela.';
+        faixa.append(falta);
+      }, () => {});
   }
 
   /** Confere o login antes de mostrar a página. Devolve { perfil, sessao }, ou nada se mandou para o login. */
@@ -202,6 +323,6 @@
   }
 
   const nivel = document.documentElement.dataset.exigir;
-  window.Sessao = { VOLTA, problemaConfig, obterCliente, carregarPerfil, registrarUso, sair, irParaLogin, paraBR, pronto: null };
+  window.Sessao = { VOLTA, problemaConfig, obterCliente, carregarPerfil, registrarUso, sair, irParaLogin, paraBR, trabalharEm, pronto: null };
   window.Sessao.pronto = nivel ? exigir(nivel === 'admin') : Promise.resolve(null);
 })();

@@ -324,7 +324,19 @@ html[data-casca], html[data-casca] body { height: 100%; overflow: hidden; }
   content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%;
   background: var(--primaria); vertical-align: middle;
 }
+.sessao-escolha {
+  max-width: 22em; padding: 4px 8px; font: inherit; font-weight: 700; color: var(--texto);
+  background: var(--cartao); border: 1px solid var(--borda); border-radius: 6px;
+}
+.aviso-trabalho {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px;
+  margin: 0 0 14px; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--aviso-borda);
+  background: var(--atencao-fundo); color: var(--texto); font-size: .94rem;
+}
+.aviso-trabalho p { margin: 0; color: inherit; max-width: none; }
+.aviso-trabalho .aviso-trabalho-falta { flex-basis: 100%; color: var(--erro); font-weight: 600; }
 .suave { color: var(--suave); font-size: .9rem; }
+.empresa-corpo .trabalho { align-items: center; margin: 0 0 14px; }
 
 .entrada { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; }
 .entrada .cartao { width: min(420px, 100%); padding: 28px; }

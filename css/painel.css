@@ -47,7 +47,7 @@
 #telaCheia svg { width: 18px; height: 18px; }
 .painel-conteudo { display: grid; gap: 20px; }
 .painel-conteudo .aviso-caixa { margin: 0; }
-.apresentacao .barra-topo, .apresentacao .sessao { display: none; }
+.apresentacao .barra-topo, .apresentacao .sessao, .apresentacao .aviso-trabalho { display: none; }
 .apresentacao header.topo { padding-top: 18px; }
 
 .painel-vazio { display: grid; justify-items: center; gap: 10px; padding: 56px 20px; text-align: center; }
