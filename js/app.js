@@ -98,6 +98,7 @@
     estado.base = await B.abrir({
       sb: window.Sessao.obterCliente(),
       empresaId: r.perfil.empresa.id,
+      grupo: window.Sessao.idsDoGrupo ? await window.Sessao.idsDoGrupo(r.perfil.empresa.id) : null, // matriz e filiais: os resultados valem no grupo
       validarReceita: N.validarReceita,
       aoFalhar: avisarFalhaBase,
     });

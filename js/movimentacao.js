@@ -8,6 +8,8 @@
  * Limpar arquivos.
  * Os arquivos enviados aqui, os CFOPs marcados e os campos da conta ficam guardados na conta da empresa (guardados.js)
  * até Limpar arquivos: ao entrar de novo, em qualquer computador e mesmo depois de sair do sistema, tudo volta sozinho.
+ * Na matriz de um grupo, o quadro "Matriz e filiais" mostra o resultado de cada empresa (com os relatórios que cada
+ * uma guardou na conta dela) e o total, que também vai para o Painel (grupo.js).
  */
 (function () {
   'use strict';
@@ -59,6 +61,12 @@
     baixar: $('baixar'),
     corpo: $('corpo'),
     rodape: $('rodape'),
+    cartaoGrupo: $('cartaoGrupo'),
+    contagemGrupo: $('contagemGrupo'),
+    corpoGrupo: $('corpoGrupo'),
+    rodapeGrupo: $('rodapeGrupo'),
+    avisoGrupo: $('avisoGrupo'),
+    atualizarGrupo: $('atualizarGrupo'),
   };
 
   // origemForn: de onde veio o relatório de fornecedores ('consulta' = Consulta em lote, 'arquivo' = enviado aqui).
@@ -242,6 +250,7 @@
   function atualizar() {
     el.limpar.hidden = estado.origemForn !== 'arquivo' && !estado.entradas && !estado.saidas;
     mostrarGuardado();
+    agendarGrupo();
     estado.cruz = null;
     estado.cred = null;
     if (!estado.fornecedores || !estado.entradas) {
@@ -313,6 +322,7 @@
     mostrarImposto(p);
     mostrarFaturamentoArquivo(p);
     publicarPainel(p);
+    agendarGrupo();
   }
 
   const DICA_FATURAMENTO = el.dicaFaturamento.textContent;
@@ -774,6 +784,191 @@
     atualizar();
   }
 
+  // ---------------------------------------------------------------- matriz e filiais
+
+  /*
+   * Na matriz de um grupo (Sessao.grupo), cada filial é lida da conta dela (os mesmos arquivos que a aba Entradas e
+   * Faturamento dela guardou) e a matriz vem da tela, ao vivo. O total vai para o Painel (chave 'painel-grupo').
+   */
+  const G = window.Grupo;
+  const CHAVE_GRUPO = 'painel-grupo';
+  const grupo = { info: null, empresaId: '', lidos: new Map(), carregando: false, espera: 0 };
+
+  function agendarGrupo() {
+    if (!grupo.info) return;
+    clearTimeout(grupo.espera);
+    grupo.espera = setTimeout(desenharGrupo, 250);
+  }
+
+  /** Os relatórios que uma filial guardou na conta dela, já lidos. */
+  async function lerMembro(empresa) {
+    const g = window.Guardados.abrir(empresa.id);
+    const [forn, consulta, ent, sai, campos] = await Promise.all(['mov:fornecedores', CHAVE_CONSULTA, 'mov:entradas', 'mov:saidas', 'mov:campos'].map((n) => g.ler(n)));
+    const lidos = { fornecedores: null, entradas: null, saidas: null };
+    const arquivos = {};
+    const erros = [];
+    const abrir = (v, tipo, nome) => {
+      try {
+        const x = E.identificar(window.XLSX, new Uint8Array(v.bytes));
+        if (x.tipo !== tipo) throw new Error('o arquivo guardado é de outro tipo');
+        arquivos[tipo] = nome;
+        return x[tipo];
+      } catch (e) {
+        erros.push(`${empresa.nome}: não deu para ler ${nome} (${e && e.message ? e.message : e}).`);
+        return null;
+      }
+    };
+    if (forn && forn.bytes) lidos.fornecedores = abrir(forn, 'fornecedores', forn.nome || 'o relatório de fornecedores');
+    else if (consulta && consulta.bytes) {
+      try {
+        lidos.fornecedores = E.lerFornecedores(window.XLSX, new Uint8Array(consulta.bytes));
+        arquivos.fornecedores = consulta.arquivo ? `Consulta em lote (${consulta.arquivo})` : 'Consulta em lote';
+      } catch (e) {
+        erros.push(`${empresa.nome}: não deu para ler o relatório da Consulta em lote (${e && e.message ? e.message : e}).`);
+      }
+    }
+    if (ent && ent.bytes) lidos.entradas = abrir(ent, 'entradas', ent.nome || 'o Acompanhamento de Entradas');
+    if (sai && sai.bytes) lidos.saidas = abrir(sai, 'saidas', sai.nome || 'o Acompanhamento de Saídas');
+    return { lidos, campos, arquivos, erros };
+  }
+
+  async function carregarFiliais() {
+    if (!grupo.info || !window.XLSX) return;
+    grupo.carregando = true;
+    el.atualizarGrupo.disabled = true;
+    desenharGrupo();
+    const outras = grupo.info.membros.filter((e) => e.id !== grupo.empresaId);
+    await Promise.all(
+      outras.map(async (e) => {
+        try {
+          grupo.lidos.set(e.id, await lerMembro(e));
+        } catch (err) {
+          grupo.lidos.set(e.id, { lidos: {}, campos: null, arquivos: {}, erros: [`${e.nome}: não deu para ler os relatórios guardados.`] });
+        }
+      })
+    );
+    grupo.carregando = false;
+    el.atualizarGrupo.disabled = false;
+    desenharGrupo();
+  }
+
+  /** A conta da empresa desta página, com o que está na tela agora. */
+  function analiseDaTela() {
+    const p = parametros();
+    return G.analisar(
+      { fornecedores: estado.fornecedores, entradas: estado.entradas, saidas: estado.saidas },
+      {
+        p: { faturamento: p.faturamento, deducoes: p.deducoes, aliquota: p.aliquota, simples: p.simples },
+        marcados: [...estado.marcados],
+        cruz: estado.cruz || undefined,
+        arquivos: { fornecedores: estado.nomeForn, entradas: estado.nomeEnt, saidas: estado.nomeSai },
+      }
+    );
+  }
+
+  function desenharGrupo() {
+    if (!grupo.info) return;
+    clearTimeout(grupo.espera);
+    const nomeGrupo = `${grupo.info.matriz.nome} e filiais`;
+    const membros = grupo.info.membros.map((e) => {
+      const atual = e.id === grupo.empresaId;
+      const m = atual ? null : grupo.lidos.get(e.id);
+      let analise;
+      if (atual) analise = analiseDaTela();
+      else if (m) analise = G.analisar(m.lidos, { campos: m.campos, arquivos: m.arquivos });
+      else analise = { ok: false, falta: [], carregando: true };
+      const tem = atual
+        ? { fornecedores: !!estado.fornecedores, entradas: !!estado.entradas, saidas: !!estado.saidas }
+        : m
+          ? { fornecedores: !!m.lidos.fornecedores, entradas: !!m.lidos.entradas, saidas: !!m.lidos.saidas }
+          : null;
+      return { id: e.id, nome: e.nome, atual, analise, tem, erros: (m && m.erros) || [] };
+    });
+    const total = G.juntar(membros.filter((m) => !m.analise.carregando), nomeGrupo);
+
+    const relatorios = (tem) => {
+      const td = celula('td', '', 'grupo-relatorios');
+      if (!tem) {
+        td.textContent = 'Carregando…';
+        return td;
+      }
+      const partes = [['fornecedores', 'Fornecedores'], ['entradas', 'Entradas'], ['saidas', 'Saídas']].map(([k, nome]) =>
+        tem[k] ? celula('span', `${nome} ✓`, 'tem') : celula('span', `sem ${nome}`)
+      );
+      partes.forEach((s, i) => td.append(i ? ' · ' : '', s));
+      return td;
+    };
+    const valores = (tr, cred, conta) => {
+      const aPagar = conta ? (conta.saldo < 0 ? `sobra ${E.dinheiro(-conta.saldo)}` : E.dinheiro(conta.saldo)) : '—';
+      tr.append(
+        celula('td', conta ? E.dinheiro(conta.faturamento) : '—', 'valor'),
+        celula('td', conta ? E.dinheiro(conta.debito) : '—', 'valor'),
+        celula('td', cred ? E.dinheiro(cred.total.credito) : '—', 'valor'),
+        celula('td', aPagar, 'valor')
+      );
+    };
+    el.corpoGrupo.replaceChildren(
+      ...membros.map((m) => {
+        const tr = document.createElement('tr');
+        const th = celula('th', m.nome);
+        th.scope = 'row';
+        th.append(celula('span', m.atual ? (m.id === grupo.info.matriz.id ? 'matriz · esta página' : 'esta página') : m.id === grupo.info.matriz.id ? 'matriz' : 'filial', 'grupo-aqui'));
+        const rel = relatorios(m.tem);
+        if (m.tem && !m.analise.ok && m.analise.falta.length) rel.append(celula('span', ` · falta ${m.analise.falta.join(' e ')}`, 'grupo-falta'));
+        tr.append(th, rel);
+        valores(tr, m.analise.ok ? m.analise.cred : null, m.analise.ok ? m.analise.conta : null);
+        const acao = document.createElement('td');
+        if (!m.atual) {
+          const abrir = document.createElement('button');
+          abrir.type = 'button';
+          abrir.className = 'botao pequeno';
+          abrir.textContent = 'Abrir';
+          abrir.setAttribute('aria-label', `Abrir ${m.nome} para enviar ou ver os relatórios`);
+          abrir.addEventListener('click', () => {
+            abrir.disabled = true;
+            window.Sessao.trabalharEm(m.id, 'movimentacao');
+          });
+          acao.append(abrir);
+        }
+        tr.append(acao);
+        return tr;
+      })
+    );
+    const trTotal = document.createElement('tr');
+    const thTotal = celula('th', `Total do grupo${total.incluidas < membros.length ? ` (${total.incluidas} de ${membros.length} empresas)` : ''}`);
+    thTotal.scope = 'row';
+    thTotal.colSpan = 2;
+    trTotal.append(thTotal);
+    valores(trTotal, total.cred, total.conta);
+    trTotal.append(document.createElement('td'));
+    el.rodapeGrupo.replaceChildren(trTotal);
+    el.contagemGrupo.textContent = `${membros.length} empresas${grupo.carregando ? ' · lendo os relatórios das filiais…' : ''}`;
+    const avisos = [...total.avisos.filter(() => !grupo.carregando), ...membros.flatMap((m) => m.erros)];
+    el.avisoGrupo.textContent = avisos.join('\n');
+    el.avisoGrupo.hidden = !avisos.length;
+
+    if (window.AbaDoSite && window.AbaDoSite.publicar && !grupo.carregando) {
+      window.AbaDoSite.publicar(CHAVE_GRUPO, {
+        nome: nomeGrupo,
+        membros: membros.map((m) => ({ id: m.id, nome: m.nome, atual: m.atual, ok: !!m.analise.ok, falta: m.analise.falta || [], dados: m.atual ? null : m.analise.dados || null })),
+        total: total.dados,
+        em: Date.now(),
+      });
+    }
+  }
+
+  async function iniciarGrupo() {
+    const r = await window.Sessao.pronto;
+    if (!r || !G || !window.Guardados || !window.Sessao.grupo) return;
+    const info = await window.Sessao.grupo(r.perfil);
+    if (!info) return;
+    grupo.info = info;
+    grupo.empresaId = r.perfil.empresa.id;
+    el.cartaoGrupo.hidden = false;
+    await carregarFiliais();
+  }
+  el.atualizarGrupo.addEventListener('click', carregarFiliais);
+
   // O relatório da Consulta em lote: o que já existe ao abrir esta aba e cada mudança depois.
   const CHAVE_CONSULTA = 'relatorio-consulta';
   const CHAVE_PAINEL = 'painel-tributario';
@@ -782,4 +977,5 @@
   });
   if (usarConsulta()) atualizar();
   restaurar();
+  iniciarGrupo();
 })();

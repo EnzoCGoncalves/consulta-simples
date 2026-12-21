@@ -574,6 +574,7 @@
   /**
    * Crédito de CBS e IBS das compras, por grupo (na ordem do resumo), para a tabela dinâmica e a planilha.
    * p: { aliquota, simples } em % (10.5 = 10,5%). Cada item: { linha (de cruzar), base, credito }.
+   * Linha com `taxas` (total de matriz e filiais, js/grupo.js) usa as da empresa de onde veio, e não as de p.
    */
   function creditos(cruz, p) {
     const taxa = { integral: (p.aliquota || 0) / 100, simples: (p.simples || 0) / 100, nenhum: 0 };
@@ -582,7 +583,7 @@
       const regra = x.semCnpj ? 'nenhum' : regraCredito(x.classe);
       const itens = (x.semCnpj ? cruz.semCnpj : cruz.linhas.filter((l) => classe(l) === x.classe)).map((linha) => {
         const base = baseCbsIbs(linha);
-        return { linha, base, credito: centavos(base * taxa[regra]) };
+        return { linha, base, credito: centavos(base * (linha.taxas ? linha.taxas[regra] || 0 : taxa[regra])) };
       });
       return somarGrupo({ classe: x.classe, regra, semCnpj: !!x.semCnpj, itens }, itens);
     });

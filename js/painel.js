@@ -6,6 +6,8 @@
  * Não lê arquivo nenhum: recebe da aba Entradas e Faturamento (AbaDoSite, chave 'painel-tributario') o cruzamento das
  * compras com os fornecedores e o que foi digitado lá, e se refaz a cada mudança. A conta é a mesma da tabela dinâmica
  * e da planilha (Entradas.creditos e Entradas.apurar).
+ * Na matriz de um grupo, recebe também o resultado de cada filial e o total (chave 'painel-grupo', js/grupo.js), e os
+ * botões no topo escolhem o que mostrar: o grupo ou uma empresa.
  */
 (function () {
   'use strict';
@@ -14,12 +16,14 @@
   const N = window.Nucleo;
   const R = window.Relatorio;
   const CHAVE = 'painel-tributario';
+  const CHAVE_GRUPO = 'painel-grupo';
   const TOPO = 10; // fornecedores em "Maiores fornecedores"
   const NA_LISTA = 8; // fornecedores que aparecem ao abrir um tipo (o resto vem com "Ver mais")
 
   const $ = (id) => document.getElementById(id);
   const el = {
     sobre: $('sobre'),
+    verGrupo: $('verGrupo'),
     telaCheia: $('telaCheia'),
     vazio: $('vazio'),
     conteudo: $('conteudoPainel'),
@@ -47,6 +51,8 @@
 
   const estado = {
     dados: null,
+    grupo: null, // matriz e filiais: { nome, membros: [{ id, nome, atual, ok, falta, dados }], total }
+    ver: 'grupo', // o que o painel mostra no grupo: 'grupo' (o total) ou o id de uma empresa
     modelo: null,
     abertos: new Set(), // tipos de fornecedor abertos (pela classe), para continuarem abertos quando a conta mudar
     mostrando: {}, // quantos fornecedores cada tipo aberto mostra
@@ -319,7 +325,7 @@
 
   function mostrarAvisos() {
     const m = estado.modelo;
-    const avisos = (m.saidas ? E.conferirSaidas(m.saidas, m.cruz) : [])
+    const avisos = [...((estado.dados && estado.dados.avisos) || []), ...(m.saidas ? E.conferirSaidas(m.saidas, m.cruz) : [])]
       .map((a) => `Atenção: ${a.charAt(0).toLowerCase()}${a.slice(1)}`);
     el.aviso.textContent = avisos.join('\n');
     el.aviso.hidden = !avisos.length;
@@ -726,8 +732,51 @@
     obs.observe(raiz, { attributes: true, attributeFilter: ['class'] });
   }
 
+  /** Botões do grupo: o total e cada empresa (a que ainda não tem os relatórios fica apagada). */
+  function mostrarEscolha() {
+    const g = estado.grupo;
+    el.verGrupo.hidden = !g;
+    if (!g) return el.verGrupo.replaceChildren();
+    const botao = (id, texto, ok, dica) => {
+      const b = criar('button', { type: 'button', 'aria-pressed': String(estado.ver === id), text: texto });
+      if (!ok) {
+        b.disabled = true;
+        b.title = dica;
+      }
+      b.addEventListener('click', () => {
+        if (estado.ver === id) return;
+        estado.ver = id;
+        receber();
+      });
+      return b;
+    };
+    el.verGrupo.replaceChildren(
+      botao('grupo', `Grupo (${g.membros.length} empresas)`, !!g.total, 'Nenhuma empresa do grupo tem os relatórios ainda.'),
+      ...g.membros.map((m) => botao(m.id, m.nome, m.ok, `Falta ${m.falta.join(' e ') || 'enviar os relatórios'}.`))
+    );
+  }
+
+  /** O que mostrar: sem grupo, a empresa da aba Entradas e Faturamento; no grupo, o total ou a empresa escolhida. */
+  function escolhidos() {
+    const ler = (chave) => (window.AbaDoSite && window.AbaDoSite.ler ? window.AbaDoSite.ler(chave) : null);
+    const g = ler(CHAVE_GRUPO);
+    estado.grupo = g && Array.isArray(g.membros) && g.membros.length ? g : null;
+    if (!estado.grupo) return ler(CHAVE);
+    const m = estado.grupo.membros.find((x) => x.id === estado.ver);
+    if (!m || !m.ok) {
+      if (estado.ver !== 'grupo' && !estado.grupo.total && estado.grupo.membros.some((x) => x.atual && x.ok)) {
+        estado.ver = estado.grupo.membros.find((x) => x.atual).id;
+        return ler(CHAVE);
+      }
+      estado.ver = 'grupo';
+      return estado.grupo.total;
+    }
+    return m.atual ? ler(CHAVE) : m.dados;
+  }
+
   function receber() {
-    const d = window.AbaDoSite && window.AbaDoSite.ler ? window.AbaDoSite.ler(CHAVE) : null;
+    const d = escolhidos();
+    mostrarEscolha();
     estado.dados = d && d.cruz ? d : null;
     if (el.ficha.open) el.ficha.close();
     if (aparecendo()) quandoVisivel(() => desenhar(true));
@@ -735,7 +784,11 @@
   }
 
   window.addEventListener('aba:dado', (ev) => {
-    if (ev.detail === CHAVE) receber();
+    if (ev.detail === CHAVE_GRUPO) return receber();
+    if (ev.detail !== CHAVE) return;
+    // No grupo, a mudança da matriz chega logo depois no total: só redesenha agora se ela estiver escolhida.
+    const atual = estado.grupo && estado.grupo.membros.find((x) => x.atual);
+    if (!estado.grupo || (atual && estado.ver === atual.id)) receber();
   });
   window.addEventListener('aba:apareceu', () => {
     if (!estado.pendente) return;
@@ -753,6 +806,8 @@
     if (estado.dados || !window.Guardados || !window.AbaDoSite || !window.AbaDoSite.carregar) return;
     const r = await window.Sessao.pronto;
     if (!r || estado.dados) return;
-    if (await window.Guardados.abrir(r.perfil.empresa.id).tem('mov:entradas')) window.AbaDoSite.carregar('movimentacao');
+    // Matriz de um grupo: Entradas e Faturamento lê as filiais e manda o total, mesmo sem arquivos na matriz.
+    const ehMatriz = window.Sessao.grupo ? !!(await window.Sessao.grupo(r.perfil)) : false;
+    if (ehMatriz || (await window.Guardados.abrir(r.perfil.empresa.id).tem('mov:entradas'))) window.AbaDoSite.carregar('movimentacao');
   })();
 })();

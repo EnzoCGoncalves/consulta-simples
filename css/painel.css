@@ -43,6 +43,16 @@
 .pagina-painel [hidden] { display: none !important; } /* as caixas abaixo têm display próprio */
 .painel-cab { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 16px; }
 .painel-sobre { margin: 0; color: var(--suave); max-width: none !important; }
+/* Matriz e filiais: escolher o total do grupo ou uma empresa. */
+.ver-grupo { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.ver-grupo button {
+  appearance: none; font: inherit; font-size: .88rem; font-weight: 600; color: var(--texto); background: var(--cartao);
+  border: 1px solid var(--borda); border-radius: 99px; padding: 4px 14px; cursor: pointer;
+}
+.ver-grupo button:hover:not(:disabled) { border-color: var(--primaria); }
+.ver-grupo button[aria-pressed="true"] { background: var(--primaria); border-color: var(--primaria); color: #fff; }
+.ver-grupo button:disabled { opacity: .5; cursor: not-allowed; }
+.ver-grupo button:focus-visible { outline: 3px solid color-mix(in srgb, var(--primaria) 45%, transparent); outline-offset: 2px; }
 #telaCheia { display: inline-flex; align-items: center; gap: 8px; }
 #telaCheia svg { width: 18px; height: 18px; }
 .painel-conteudo { display: grid; gap: 20px; }

@@ -26,6 +26,36 @@
   </header>
 
   <main class="conteudo">
+    <section id="cartaoGrupo" class="cartao" aria-labelledby="tGrupo" hidden>
+      <div class="tabela-cab">
+        <h2 id="tGrupo">Matriz e filiais</h2>
+        <span id="contagemGrupo"></span>
+      </div>
+      <p class="dica" style="margin-top:0">O resultado de cada empresa do grupo, com os relatórios que cada uma enviou, e o total somado. Para enviar ou trocar os relatórios de uma filial, clique em “Abrir” ao lado dela.</p>
+      <div class="tabela-rolagem" tabindex="0" role="region" aria-labelledby="tGrupo">
+        <table class="grupo-tabela">
+          <thead>
+            <tr>
+              <th scope="col">Empresa</th>
+              <th scope="col">Relatórios</th>
+              <th scope="col" class="valor">Faturamento</th>
+              <th scope="col" class="valor">Imposto (CBS e IBS)</th>
+              <th scope="col" class="valor">Crédito das compras</th>
+              <th scope="col" class="valor">A pagar</th>
+              <th scope="col"><span class="oculto">Ações</span></th>
+            </tr>
+          </thead>
+          <tbody id="corpoGrupo"></tbody>
+          <tfoot id="rodapeGrupo"></tfoot>
+        </table>
+      </div>
+      <div id="avisoGrupo" class="aviso-caixa linhas" role="status" hidden></div>
+      <div class="acoes" style="margin-top:12px">
+        <button id="atualizarGrupo" class="botao pequeno" type="button">Atualizar as filiais</button>
+        <a class="botao pequeno" href="painel.html">Ver o grupo no Painel Tributário</a>
+      </div>
+    </section>
+
     <section class="cartao" aria-labelledby="t1">
       <h2 id="t1"><span class="passo" aria-hidden="true">1</span> Envie as planilhas</h2>
       <div class="zonas">
@@ -190,6 +220,7 @@
   <script src="js/relatorio.js"></script>
   <script src="js/cfop.js"></script>
   <script src="js/entradas.js"></script>
+  <script src="js/grupo.js"></script>
   <script src="js/guardados.js"></script>
   <script src="js/movimentacao.js"></script>
 </body>

@@ -51,6 +51,7 @@
     avisos: new Map(), // empresa → mensagem de sucesso da última ação
     uso: new Map(), // empresa → resumo do uso (últimos 30 dias)
     temAcessoAte: true, // false enquanto 5-fase3.sql não rodou
+    temMatriz: true, // false enquanto 10-matriz-e-filiais.sql não rodou
   };
   const DIAS_USO = 30;
   const DIAS_ALERTA = 15; // etiqueta "Vence em" quando faltar isso ou menos
@@ -177,13 +178,15 @@
     let r;
     try {
       const [empresas, uso] = await Promise.all([
-        buscar('id, nome, cnpj, ativa, ativa_ate, criada_em'),
+        buscar('id, nome, cnpj, ativa, ativa_ate, criada_em, matriz_id'),
         sb.rpc('resumo_uso', { dias: DIAS_USO }).then(
           (x) => x,
           () => ({ data: null })
         ),
       ]);
       r = empresas;
+      estado.temMatriz = !(r.error && r.error.code === '42703');
+      if (!estado.temMatriz) r = await buscar('id, nome, cnpj, ativa, ativa_ate, criada_em'); // 10-matriz-e-filiais.sql ainda não rodou
       if (r.error && r.error.code === '42703') {
         estado.temAcessoAte = false; // 5-fase3.sql ainda não rodou
         r = await buscar('id, nome, cnpj, ativa, criada_em');
@@ -194,7 +197,7 @@
     }
     if (r.error) return caixa(el.avisoLista, 'erro', 'Não deu para carregar as empresas. Recarregue a página.');
     caixa(el.avisoLista, 'ok', typeof mensagem === 'string' ? mensagem : '');
-    estado.empresas = r.data.map((e) => Object.assign({}, e, { perfis: e.perfis || [] }));
+    estado.empresas = emGrupos(r.data.map((e) => Object.assign({ matriz_id: null }, e, { perfis: e.perfis || [] })));
     desenhar();
     // A lista de empresas mudou: atualiza as caixas de escolha dos relatórios a carregar.
     for (const it of importar.itens) {
@@ -214,6 +217,86 @@
     return h('span', { class: 'etiqueta' }, `Até ${B.paraBR(e.ativa_ate)}`);
   }
   const vencendo = (e) => e.ativa && e.ativa_ate && diasAte(e.ativa_ate) <= DIAS_ALERTA;
+
+  // ------------------------------------------------------------ matriz e filiais
+
+  const porId = (id) => estado.empresas.find((x) => x.id === id) || null;
+  const filiaisDe = (e) => estado.empresas.filter((x) => x.matriz_id === e.id);
+  const raizCnpj = (c) => (/^[0-9A-Z]{12}[0-9]{2}$/.test(c || '') ? c.slice(0, 8) : '');
+
+  /** Em ordem de nome, com as filiais logo depois da matriz. */
+  function emGrupos(lista) {
+    const ids = new Set(lista.map((e) => e.id));
+    const solta = (e) => !e.matriz_id || !ids.has(e.matriz_id); // matriz que não aparece: fica como empresa comum
+    const fora = [];
+    for (const e of lista) {
+      if (!solta(e)) continue;
+      fora.push(e, ...lista.filter((f) => f.matriz_id === e.id));
+    }
+    return fora;
+  }
+
+  /**
+   * Bloco "Matriz e filiais" da empresa: escolher de qual matriz ela é filial (ou nenhuma). Uma matriz mostra as filiais.
+   * Sugere a empresa com a mesma raiz de CNPJ (os 8 primeiros dígitos).
+   */
+  function blocoGrupo(e, minha, aviso) {
+    const titulo = h('h3', null, 'Matriz e filiais');
+    if (!estado.temMatriz) {
+      return h('div', { class: 'sub grupo' }, titulo, h('p', { class: 'dica', style: 'margin-top:4px' }, 'Para unir empresas como matriz e filiais, rode supabase/10-matriz-e-filiais.sql no SQL Editor do Supabase.'));
+    }
+    if (minha) return null;
+    const filiais = filiaisDe(e);
+    if (filiais.length) {
+      return h(
+        'div',
+        { class: 'sub grupo' },
+        titulo,
+        h('p', { class: 'dica', style: 'margin-top:4px' }, `Matriz de ${filiais.map((f) => f.nome).join(', ')}. Os usuários desta empresa veem as filiais, trabalham nelas e veem o total do grupo em Entradas e Faturamento e no Painel. Para tirar uma filial do grupo, abra a filial e escolha “Nenhuma”.`)
+      );
+    }
+    const raiz = raizCnpj(e.cnpj);
+    const casa = (x) => !!raiz && raizCnpj(x.cnpj) === raiz;
+    const candidatas = estado.empresas
+      .filter((x) => x.id !== e.id && !x.matriz_id && x.id !== propria().id)
+      .sort((a, b) => Number(casa(b)) - Number(casa(a)) || a.nome.localeCompare(b.nome, 'pt-BR'));
+    const escolha = h(
+      'select',
+      { 'aria-label': `Matriz de ${e.nome}` },
+      h('option', { value: '' }, 'Nenhuma (empresa independente)'),
+      ...candidatas.map((x) => h('option', { value: x.id }, `${x.nome}${casa(x) ? ' (mesma raiz de CNPJ)' : ''}`))
+    );
+    escolha.value = e.matriz_id || '';
+    const salvar = h('button', { type: 'button', class: 'botao' }, 'Salvar');
+    salvar.addEventListener('click', () => {
+      const matrizId = escolha.value;
+      if (matrizId === (e.matriz_id || '')) return caixa(aviso, 'ok', 'Nada mudou.');
+      const matriz = porId(matrizId);
+      agir(e, salvar, aviso, async () => {
+        await chamar('definirMatriz', { id: e.id, matrizId });
+        return matriz
+          ? `${e.nome} agora é filial de ${matriz.nome}. Os usuários de ${matriz.nome} passam a ver esta empresa e o total do grupo.`
+          : `${e.nome} saiu do grupo: agora é uma empresa independente.`;
+      });
+    });
+    const sugestao = !e.matriz_id && candidatas.find(casa);
+    const atual = e.matriz_id ? porId(e.matriz_id) : null;
+    return h(
+      'div',
+      { class: 'sub grupo' },
+      titulo,
+      h(
+        'p',
+        { class: 'dica', style: 'margin-top:4px' },
+        atual
+          ? `Filial de ${atual.nome}. Os usuários de ${atual.nome} veem esta empresa; os usuários desta empresa continuam vendo só ela.`
+          : sugestao
+            ? `Parece filial de ${sugestao.nome} (mesma raiz de CNPJ). Escolha a matriz e clique em Salvar para unir as duas.`
+            : 'Se esta empresa for filial de outra, escolha a matriz. Os usuários da matriz passam a ver esta empresa e o total do grupo; os resultados das consultas valem para o grupo todo.'
+      ),
+      h('div', { class: 'form-linha' }, h('label', { class: 'campo' }, 'É filial de', escolha), salvar)
+    );
+  }
 
   function filtradas() {
     const q = normalizar(el.busca.value.trim());
@@ -269,9 +352,11 @@
       plural(e.perfis.length, 'usuário', 'usuários'),
       uso && uso.ultimo_uso ? `último uso ${B.paraBR(B.diaISO(Date.parse(uso.ultimo_uso)))}` : 'sem uso registrado',
     ].join(' · ');
+    const matriz = e.matriz_id ? porId(e.matriz_id) : null;
+    const filiais = filiaisDe(e).length;
     const bloco = h(
       'details',
-      { class: 'empresa', 'data-id': e.id, open: estado.abertas.has(e.id) },
+      { class: `empresa${matriz ? ' filial' : ''}`, 'data-id': e.id, open: estado.abertas.has(e.id) },
       h(
         'summary',
         null,
@@ -279,10 +364,12 @@
         h('span', { class: 'empresa-info' }, info),
         h('span', { class: `etiqueta ${e.ativa ? 'ativa' : 'suspensa'}` }, e.ativa ? 'Ativa' : 'Suspensa'),
         etiquetaAcesso(e),
+        filiais ? h('span', { class: 'etiqueta grupo' }, `Matriz · ${plural(filiais, 'filial', 'filiais')}`) : null,
+        matriz ? h('span', { class: 'etiqueta grupo' }, `Filial de ${matriz.nome}`) : null,
         minha ? h('span', { class: 'etiqueta' }, 'Administração') : null,
         e.id === estado.eu.empresa.id && !minha ? h('span', { class: 'etiqueta ativa' }, 'Você está nela') : null
       ),
-      h('div', { class: 'empresa-corpo' }, aviso, blocoTrabalho(e, minha), tabelaUsuarios(e, aviso), formUsuario(e, aviso), blocoUso(e), dadosEmpresa(e, minha, aviso))
+      h('div', { class: 'empresa-corpo' }, aviso, blocoTrabalho(e, minha), tabelaUsuarios(e, aviso), formUsuario(e, aviso), blocoGrupo(e, minha, aviso), blocoUso(e), dadosEmpresa(e, minha, aviso))
     );
     bloco.addEventListener('toggle', () => (bloco.open ? estado.abertas.add(e.id) : estado.abertas.delete(e.id)));
     return bloco;
@@ -492,7 +579,9 @@
         const usuarios = n
           ? `${n === 1 ? 'O usuário dela também será apagado e perde' : `Os ${n} usuários dela também serão apagados e perdem`} o acesso. `
           : '';
-        const pergunta = `Excluir a empresa ${e.nome}?\n\n${usuarios}A lista de fornecedores e os resultados salvos dela também são apagados. Não dá para desfazer.`;
+        const nf = filiaisDe(e).length;
+        const grupo = nf ? `${nf === 1 ? 'A filial dela vira empresa independente' : `As ${nf} filiais dela viram empresas independentes`} (nada delas é apagado). ` : '';
+        const pergunta = `Excluir a empresa ${e.nome}?\n\n${usuarios}${grupo}A lista de fornecedores, os resultados salvos e os arquivos guardados dela também são apagados. Não dá para desfazer.`;
         if (!confirm(pergunta)) return;
         excluir.disabled = true;
         caixa(aviso, '', '');
@@ -577,7 +666,7 @@
     select.replaceChildren(
       h('option', { value: '' }, 'Escolha a empresa…'),
       ...estado.empresas.map((e) =>
-        h('option', { value: e.id }, `${e.nome}${e.id === minha ? ' (sua empresa)' : ''}${e.ativa ? '' : ' (suspensa)'}`)
+        h('option', { value: e.id }, `${e.matriz_id ? '↳ ' : ''}${e.nome}${e.id === minha ? ' (sua empresa)' : ''}${e.ativa ? '' : ' (suspensa)'}`)
       )
     );
     select.value = estado.empresas.some((e) => e.id === escolhida) ? escolhida : '';

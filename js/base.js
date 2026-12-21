@@ -1,5 +1,7 @@
 /*
- * Resultados salvos da empresa, no servidor (Supabase). Cada empresa só vê os seus.
+ * Resultados salvos da empresa, no servidor (Supabase). Cada empresa só vê os seus, e os das outras empresas do grupo
+ * (matriz e filiais, supabase/10-matriz-e-filiais.sql): um fornecedor consultado numa delas vale para todas.
+ * Cada empresa grava os resultados dela; ao ler, vale o mais novo do grupo.
  * Um resultado vale até a próxima data de vencimento depois do dia em que foi consultado
  * (as datas ficam na Administração; ex.: consultado em 15/12 → vale até 01/02, se 01/02 for uma delas).
  * As funções de data não usam o navegador: funcionam no Node (module.exports) para poder ser testadas.
@@ -109,11 +111,12 @@
 
   /**
    * Abre a base da empresa: lê as datas de vencimento e devolve as funções de leitura e gravação.
-   * o: { sb (cliente Supabase), empresaId, validarReceita, aoFalhar(tipo, erro), agora }
+   * o: { sb (cliente Supabase), empresaId, grupo (ids das empresas do grupo, para ler), validarReceita, aoFalhar(tipo, erro), agora }
    */
   async function abrir(o) {
     const sb = o.sb;
     const empresaId = o.empresaId;
+    const grupo = Array.isArray(o.grupo) && o.grupo.length ? [...new Set([empresaId, ...o.grupo])] : [empresaId];
     const agora = o.agora || (() => Date.now());
     const validarReceita = o.validarReceita || ((d) => d);
     const aoFalhar = o.aoFalhar || function () {};
@@ -138,11 +141,24 @@
     async function buscar(tabela, campo, valores, colunas) {
       const linhas = [];
       for (let i = 0; i < valores.length; i += 100) {
-        const { data, error } = await sb.from(tabela).select(colunas).eq('empresa_id', empresaId).in(campo, valores.slice(i, i + 100));
+        let q = sb.from(tabela).select(colunas);
+        q = grupo.length > 1 ? q.in('empresa_id', grupo) : q.eq('empresa_id', empresaId);
+        const { data, error } = await q.in(campo, valores.slice(i, i + 100));
         if (error) throw error;
         linhas.push(...data);
       }
       return linhas;
+    }
+
+    /** Do grupo, fica o resultado mais novo de cada chave (no empate, o da própria empresa). */
+    function maisNovos(linhas, chave, quando) {
+      const m = new Map();
+      for (const l of linhas) {
+        const atual = m.get(l[chave]);
+        const q = quando(l);
+        if (!atual || q > atual.q || (q === atual.q && l.empresa_id === empresaId)) m.set(l[chave], { l, q });
+      }
+      return [...m.values()].map((x) => x.l);
     }
 
     // Gravação em lotes: uma planilha grande não vira milhares de pedidos ao servidor.
@@ -202,11 +218,13 @@
         const raizes = [...new Set(lista.map((c) => c.slice(0, 8)))];
         try {
           const [s, r] = await Promise.all([
-            buscar('base_simples', 'cnpj', lista, 'cnpj, fonte, dados, consultado_em'),
-            buscar('base_receita', 'raiz', raizes, 'raiz, dados'),
+            buscar('base_simples', 'cnpj', lista, 'empresa_id, cnpj, fonte, dados, consultado_em'),
+            buscar('base_receita', 'raiz', raizes, 'empresa_id, raiz, dados'),
           ]);
-          for (const l of s) simples.set(l.cnpj, { fonte: l.fonte, dados: l.dados, consultadoEm: l.consultado_em });
-          for (const l of r) receita.set(l.raiz, l.dados);
+          for (const l of maisNovos(s, 'cnpj', (x) => String(x.consultado_em || ''))) {
+            simples.set(l.cnpj, { fonte: l.fonte, dados: l.dados, consultadoEm: l.consultado_em });
+          }
+          for (const l of maisNovos(r, 'raiz', (x) => (x.dados && Number(x.dados.em)) || 0)) receita.set(l.raiz, l.dados);
           return true;
         } catch (e) {
           aoFalhar('ler', e);

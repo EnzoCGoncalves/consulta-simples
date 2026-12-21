@@ -6,6 +6,7 @@
  * O administrador trabalha em qualquer empresa com o próprio login, sem senha nova: escolhe a empresa no topo (ou em
  * "Entrar nesta empresa", na Administração) e o site inteiro passa a usar os dados dela. A escolha fica neste
  * navegador até ele voltar para a própria empresa ou sair. O banco só deixa por causa de supabase/8-admin-nas-empresas.sql.
+ * Do mesmo jeito, o usuário de uma matriz trabalha nas filiais dela (supabase/10-matriz-e-filiais.sql).
  */
 (function () {
   'use strict';
@@ -113,20 +114,63 @@
   }
 
   /**
-   * Administrador que escolheu outra empresa: o perfil passa a apontar para ela (empresa) e guarda a dele (empresaPropria).
-   * Empresa que não existe mais: volta para a própria.
+   * Administrador (ou usuário de matriz) que escolheu outra empresa: o perfil passa a apontar para ela (empresa) e guarda
+   * a dele (empresaPropria). O usuário de matriz só entra nas filiais dela. Empresa que não existe mais (ou que ele não
+   * pode usar): volta para a própria.
    */
   async function aplicarTrabalho(sb, perfil) {
-    if (perfil.papel !== 'admin') return;
     const id = lerTrabalho();
     if (!id || id === perfil.empresa.id) return;
-    const buscar = (campos) => sb.from('empresas').select(campos).eq('id', id).maybeSingle();
+    const admin = perfil.papel === 'admin';
+    const buscar = (campos) => {
+      let q = sb.from('empresas').select(campos).eq('id', id);
+      if (!admin) q = q.eq('matriz_id', perfil.empresa.id); // usuário da matriz: só as filiais dela
+      return q.maybeSingle();
+    };
     let r = await buscar('id, nome, cnpj, ativa, ativa_ate');
-    if (r.error && r.error.code === '42703') r = await buscar('id, nome, cnpj, ativa');
+    if (r.error && r.error.code === '42703') {
+      if (!admin) return guardarTrabalho(''); // sem matriz e filiais no banco
+      r = await buscar('id, nome, cnpj, ativa');
+    }
     if (r.error) return; // sem conexão: fica na própria empresa desta vez
     if (!r.data) return guardarTrabalho('');
     perfil.empresaPropria = perfil.empresa;
     perfil.empresa = r.data;
+  }
+
+  /**
+   * Grupo da empresa em que a pessoa está, quando ela é matriz e há filiais que a pessoa pode ver:
+   * { matriz, filiais, membros: [matriz, ...filiais] } (cada uma { id, nome, cnpj }). null se não for matriz.
+   */
+  let grupoPromessa = null;
+  function grupo(perfil) {
+    if (!grupoPromessa) {
+      grupoPromessa = (async () => {
+        try {
+          const id = perfil.empresa.id;
+          const { data, error } = await obterCliente().from('empresas').select('id, nome, cnpj, matriz_id').or(`id.eq.${id},matriz_id.eq.${id}`);
+          if (error || !Array.isArray(data)) return null;
+          const matriz = data.find((e) => e.id === id);
+          const filiais = data.filter((e) => e.matriz_id === id).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+          return matriz && filiais.length ? { matriz, filiais, membros: [matriz, ...filiais] } : null;
+        } catch (e) {
+          return null;
+        }
+      })();
+    }
+    return grupoPromessa;
+  }
+
+  /** Ids das empresas do grupo de `empresaId` (ela, a matriz e as filiais), para os resultados que valem no grupo. */
+  async function idsDoGrupo(empresaId) {
+    try {
+      const { data, error } = await obterCliente().rpc('grupo_de', { e: empresaId });
+      if (error || !Array.isArray(data)) return [empresaId];
+      const ids = data.map((x) => (typeof x === 'string' ? x : x && typeof x === 'object' ? Object.values(x)[0] : '')).filter((x) => typeof x === 'string' && x);
+      return [empresaId, ...ids.filter((x) => x !== empresaId)];
+    } catch (e) {
+      return [empresaId];
+    }
   }
 
   /** { perfil, sessao } com a empresa junto, ou { motivo } quando não dá para entrar ({ motivo: 'vencida', ate } se o acesso acabou). */
@@ -216,7 +260,7 @@
       const empresa = document.createElement('span');
       empresa.className = 'sessao-empresa';
       empresa.textContent = perfil.empresa.nome;
-      if (perfil.papel === 'admin') escolhaDeEmpresa(perfil, empresa);
+      escolhaDeEmpresa(perfil, empresa);
       const usuario = document.createElement('span');
       usuario.className = 'sessao-usuario';
       usuario.textContent = perfil.nome;
@@ -256,13 +300,25 @@
   }
 
   /**
-   * Para o administrador, o nome da empresa no topo vira uma lista: escolher outra abre o site nela.
-   * A lista vem do banco; até chegar (ou se falhar), fica só o nome.
+   * Para o administrador (todas as empresas) e para o usuário de uma matriz (ela e as filiais), o nome da empresa no
+   * topo vira uma lista: escolher outra abre o site nela. As filiais aparecem logo depois da matriz.
+   * A lista vem do banco; até chegar (ou se falhar, ou se não houver o que escolher), fica só o nome.
    */
   async function escolhaDeEmpresa(perfil, nome) {
     const propria = perfil.empresaPropria || perfil.empresa;
-    const { data, error } = await obterCliente().from('empresas').select('id, nome').order('nome');
+    const admin = perfil.papel === 'admin';
+    let q = obterCliente().from('empresas').select('id, nome, matriz_id').order('nome');
+    if (!admin) q = q.or(`id.eq.${propria.id},matriz_id.eq.${propria.id}`);
+    let { data, error } = await q;
+    if (error && error.code === '42703' && admin) ({ data, error } = await obterCliente().from('empresas').select('id, nome').order('nome'));
     if (error || !data || data.length < 2 || !nome.isConnected) return;
+    const ids = new Set(data.map((e) => e.id));
+    const emOrdem = [];
+    for (const e of data) {
+      if (e.matriz_id && ids.has(e.matriz_id)) continue; // entra logo depois da matriz
+      emOrdem.push(e, ...data.filter((f) => f.matriz_id === e.id));
+    }
+    data = emOrdem;
     const id = 'escolhaEmpresa';
     const rotulo = document.createElement('label');
     rotulo.className = 'oculto';
@@ -278,14 +334,18 @@
       o.selected = e.id === perfil.empresa.id;
       return o;
     };
-    lista.append(opcao(propria, `${propria.nome} (sua empresa)`), ...data.filter((e) => e.id !== propria.id).map((e) => opcao(e, e.nome)));
+    const rotuloDe = (e) => (e.matriz_id && ids.has(e.matriz_id) ? `↳ ${e.nome}` : e.nome);
+    lista.append(
+      opcao(propria, `${propria.nome} (sua empresa)`),
+      ...data.filter((e) => e.id !== propria.id && (admin || e.matriz_id === propria.id)).map((e) => opcao(e, rotuloDe(e)))
+    );
     lista.addEventListener('change', () => trabalharEm(lista.value === propria.id ? '' : lista.value));
     const antes = nome.previousElementSibling; // "Empresa conectada:", para leitores de tela: o rótulo da lista fica no lugar
     if (antes && antes.classList.contains('oculto')) antes.remove();
     nome.replaceWith(rotulo, lista);
   }
 
-  /** Faixa no topo: o administrador está numa empresa cliente (e o aviso se o banco ainda não deixa). */
+  /** Faixa no topo: o administrador está numa empresa cliente, ou o usuário da matriz numa filial (e o aviso se o banco ainda não deixa). */
   function avisoDeTrabalho(perfil) {
     const topo = document.querySelector('header.topo .conteudo');
     if (!topo || document.getElementById('avisoTrabalho')) return;
@@ -296,11 +356,15 @@
     const texto = document.createElement('p');
     const nome = document.createElement('strong');
     nome.textContent = perfil.empresa.nome;
-    texto.append(
-      'Você está trabalhando em ',
-      nome,
-      ` com o seu login de administrador${perfil.empresa.ativa ? '' : ' (empresa suspensa)'}. O que você consultar e salvar aqui fica para ela.`
-    );
+    if (perfil.papel === 'admin') {
+      texto.append(
+        'Você está trabalhando em ',
+        nome,
+        ` com o seu login de administrador${perfil.empresa.ativa ? '' : ' (empresa suspensa)'}. O que você consultar e salvar aqui fica para ela.`
+      );
+    } else {
+      texto.append('Você está trabalhando na filial ', nome, '. O que você enviar e consultar aqui fica para ela.');
+    }
     const voltar = document.createElement('button');
     voltar.type = 'button';
     voltar.className = 'botao pequeno';
@@ -308,6 +372,7 @@
     voltar.addEventListener('click', () => trabalharEm(''));
     faixa.append(texto, voltar);
     topo.insertBefore(faixa, topo.children[1] || null);
+    if (perfil.papel !== 'admin') return;
     // Sem supabase/8-admin-nas-empresas.sql, o banco não deixa ler nem salvar os resultados da empresa.
     obterCliente()
       .rpc('admin_nas_empresas')
@@ -345,6 +410,6 @@
   }
 
   const nivel = document.documentElement.dataset.exigir;
-  window.Sessao = { VOLTA, problemaConfig, obterCliente, carregarPerfil, registrarUso, sair, irParaLogin, paraBR, trabalharEm, novaEntrada, pronto: null };
+  window.Sessao = { VOLTA, problemaConfig, obterCliente, carregarPerfil, registrarUso, sair, irParaLogin, paraBR, trabalharEm, novaEntrada, grupo, idsDoGrupo, pronto: null };
   window.Sessao.pronto = nivel ? exigir(nivel === 'admin') : Promise.resolve(null);
 })();

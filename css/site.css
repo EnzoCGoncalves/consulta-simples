@@ -201,6 +201,18 @@ tr.destaque td { background: var(--linha-ativa); }
 .arquivo-status[data-tipo="ok"] { color: var(--sim); font-weight: 600; }
 .arquivo-status[data-tipo="erro"] { color: var(--erro); }
 .erro-caixa.linhas { white-space: pre-line; }
+
+/* Matriz e filiais (Entradas e Faturamento): uma linha por empresa e o total do grupo. */
+#contagemGrupo { color: var(--suave); font-size: .9rem; }
+table.grupo-tabela th, table.grupo-tabela td { vertical-align: middle; }
+table.grupo-tabela tbody th { position: static; z-index: auto; box-shadow: none; font-weight: 600; min-width: 12em; }
+table.grupo-tabela td { min-width: 0; }
+table.grupo-tabela .grupo-aqui { display: block; color: var(--suave); font-size: .8rem; font-weight: 400; }
+table.grupo-tabela .grupo-falta { color: var(--atencao); }
+table.grupo-tabela .grupo-relatorios { color: var(--suave); font-size: .84rem; }
+table.grupo-tabela .grupo-relatorios .tem { color: var(--sim); font-weight: 600; }
+table.grupo-tabela tfoot > tr > * { border-top: 2px solid var(--borda); background: color-mix(in srgb, var(--primaria) 7%, var(--cartao)); font-weight: 700; }
+table.grupo-tabela tfoot th { position: static; box-shadow: none; }
 .aviso-caixa { margin-top: 12px; padding: 10px 14px; border-radius: 8px; background: var(--atencao-fundo); color: var(--atencao); font-size: .94rem; font-weight: 600; }
 .aviso-caixa.linhas { white-space: pre-line; }
 .atencao-texto { color: var(--atencao); font-weight: 600; }
@@ -404,6 +416,8 @@ td.importar-acao { min-width: 0; white-space: nowrap; }
 .etiqueta.ativa { background: var(--sim-fundo); color: var(--sim); }
 .etiqueta.suspensa { background: var(--erro-fundo); color: var(--erro); }
 .etiqueta.vence { background: var(--atencao-fundo); color: var(--atencao); }
+.etiqueta.grupo { background: color-mix(in srgb, var(--primaria) 12%, var(--cartao)); color: var(--primaria); }
+.empresa.filial { margin-left: 28px; border-left-width: 3px; }
 .form-linha .campo-data { flex: 0 1 190px; }
 .registros { margin-top: 6px; font-size: .94rem; }
 .registros summary { cursor: pointer; width: max-content; max-width: 100%; color: var(--suave); }

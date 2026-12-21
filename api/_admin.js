@@ -234,6 +234,43 @@ const ACOES = {
     return { empresa: data };
   },
 
+  /**
+   * Une a empresa a uma matriz (vira filial dela) ou tira da matriz (matrizId vazio). Só um nível: a matriz não pode
+   * ser filial, e uma empresa com filiais não vira filial. A empresa do administrador fica fora dos grupos.
+   */
+  async definirMatriz(sb, dados, admin) {
+    const id = uuid(dados.id, 'Empresa');
+    const matrizId = dados.matrizId ? uuid(dados.matrizId, 'Matriz') : null;
+    const buscar = async (eid) => {
+      const { data, error } = await sb.from('empresas').select('id, nome, matriz_id').eq('id', eid).maybeSingle();
+      if (error) {
+        if (error.code === '42703') throw new ErroAdmin('Falta a coluna da matriz. Rode supabase/10-matriz-e-filiais.sql no SQL Editor do Supabase.', 502);
+        throw erroBanco(error);
+      }
+      return data;
+    };
+    const empresa = await buscar(id);
+    if (!empresa) throw new ErroAdmin('Empresa não encontrada.', 404);
+    if (matrizId) {
+      if (matrizId === id) throw new ErroAdmin('Uma empresa não pode ser filial dela mesma.');
+      if (id === admin.empresaId) throw new ErroAdmin('A empresa do administrador não pode ser filial.');
+      if (matrizId === admin.empresaId) throw new ErroAdmin('A empresa do administrador não pode ser matriz de clientes.');
+      const matriz = await buscar(matrizId);
+      if (!matriz) throw new ErroAdmin('Matriz não encontrada.', 404);
+      if (matriz.matriz_id) throw new ErroAdmin(`${matriz.nome} já é filial de outra empresa: escolha a matriz dela.`);
+      const { data: filiais, error: e1 } = await sb.from('empresas').select('id').eq('matriz_id', id).limit(1);
+      if (e1) throw erroBanco(e1);
+      if ((filiais || []).length) throw new ErroAdmin(`${empresa.nome} é matriz de outras empresas: ela não pode virar filial.`);
+      const { data: admins, error: e2 } = await sb.from('perfis').select('id').eq('empresa_id', id).eq('papel', 'admin').limit(1);
+      if (e2) throw erroBanco(e2);
+      if ((admins || []).length) throw new ErroAdmin('Esta empresa tem um administrador: ela não pode ser filial.');
+    }
+    const { data, error } = await sb.from('empresas').update({ matriz_id: matrizId }).eq('id', id).select('id, nome, matriz_id').single();
+    if (error && error.code === 'P0001') throw new ErroAdmin(error.message, 409); // a regra de um nível só, no banco
+    if (error) throw erroBanco(error);
+    return { empresa: data };
+  },
+
   /** Apaga a empresa, os usuários, os fornecedores, os resultados salvos (on delete cascade) e os arquivos guardados dela. Não dá para desfazer. */
   async excluirEmpresa(sb, dados, admin) {
     const id = uuid(dados.id, 'Empresa');
