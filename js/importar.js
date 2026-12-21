@@ -7,7 +7,8 @@
  * - Cada linha só entra se, refeita pelo site, der exatamente as mesmas 4 colunas do relatório (Simples, SIMEI, IBS e
  *   CBS). O que não bater, o que estiver vencido e o que a empresa já tiver mais novo ficam de fora (são consultados
  *   de novo quando alguém consultar).
- * - Neste navegador, a planilha fica pronta na Consulta em lote e em Entradas e Faturamento da empresa (guardados.js).
+ * - A planilha fica pronta na Consulta em lote e em Entradas e Faturamento da empresa, guardada na conta dela
+ *   (guardados.js): abre assim em qualquer computador, para o administrador e para os usuários da empresa.
  *
  * As funções de leitura não usam o navegador: funcionam no Node (module.exports) para poder ser testadas.
  */
@@ -215,7 +216,8 @@
 
   /**
    * Carrega o relatório na empresa: resultados no banco (o que a empresa já tiver mais novo fica) e, se `guardados`
-   * vier, a planilha pronta neste navegador. Devolve as contagens para mostrar.
+   * vier, a planilha pronta na conta da empresa. Devolve as contagens para mostrar
+   * (guardado: 'conta', 'navegador' = só neste navegador, ou '' = não coube).
    * o: { sb, empresaId, relatorio, bytes (o relatório), nome, XLSX, B, N, guardados }
    */
   async function carregar(o) {
@@ -250,12 +252,12 @@
     await enviar(sb, 'base_simples', linhasSimples, 'empresa_id,cnpj');
     await enviar(sb, 'base_receita', linhasReceita, 'empresa_id,raiz');
 
-    let guardado = false;
+    let guardado = '';
     if (o.guardados) {
       const nome = o.nome || relatorio.arquivo || 'Fornecedores';
       const a = await o.guardados.gravar('consulta', { nome, bytes: planilha(o.XLSX, relatorio), digitados: [], consultou: true });
       const b = await o.guardados.gravar('relatorio-consulta', { bytes: o.bytes, arquivo: nome });
-      guardado = !!(a && b);
+      if (a && b) guardado = a.nuvem && b.nuvem ? 'conta' : 'navegador';
     }
     return {
       fornecedores: relatorio.linhas.length,

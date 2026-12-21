@@ -10,7 +10,7 @@ Esta pasta não vai para o site (está no `.vercelignore`).
 4. **SQL Editor > New query**: cole o conteúdo de `1-tabelas.sql` e clique em **Run**.
 5. **Authentication > Users > Add user > Create new user**: o seu e-mail e uma senha forte, com **Auto Confirm User** marcado.
 6. **SQL Editor**: cole `2-administrador.sql`, troque `COLOQUE-O-SEU-EMAIL-AQUI` pelo e-mail do passo 5 e clique em **Run**.
-7. **SQL Editor**: rode `3-permissoes.sql`, depois `4-fase2.sql` (lista de fornecedores, resultados salvos e datas de vencimento), `5-fase3.sql` (data de "acesso até" e registro de uso), `6-renovacao.sql` (registro da renovação automática), `7-clique-automatico.sql` (clique no Consultar) e `8-admin-nas-empresas.sql` (o administrador trabalha nas empresas clientes com o próprio login). Cada um, uma vez só.
+7. **SQL Editor**: rode `3-permissoes.sql`, depois `4-fase2.sql` (lista de fornecedores, resultados salvos e datas de vencimento), `5-fase3.sql` (data de "acesso até" e registro de uso), `6-renovacao.sql` (registro da renovação automática), `7-clique-automatico.sql` (clique no Consultar) `8-admin-nas-empresas.sql` (o administrador trabalha nas empresas clientes com o próprio login) e `9-arquivos-na-conta.sql` (os arquivos enviados ficam na conta da empresa e abrem em qualquer computador). Cada um, uma vez só.
 
 ## 2. Chaves
 

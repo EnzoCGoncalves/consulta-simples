@@ -596,7 +596,13 @@
     if (r.maisNovos) partes.push(`${milhar(r.maisNovos)} a empresa já tinha mais ${r.maisNovos === 1 ? 'novo' : 'novos'}`);
     const fora = r.vencidos + r.naoBate + r.semResultado;
     if (fora) partes.push(`${milhar(fora)} ${fora === 1 ? 'fica' : 'ficam'} para consultar${r.vencidos ? ` (${milhar(r.vencidos)} já ${r.vencidos === 1 ? 'venceu' : 'venceram'})` : ''}`);
-    partes.push(r.guardado ? 'planilha pronta neste navegador' : 'a planilha não coube neste navegador (a empresa envia de novo)');
+    partes.push(
+      r.guardado === 'conta'
+        ? 'planilha pronta na conta da empresa (abre em qualquer computador)'
+        : r.guardado
+          ? 'planilha pronta só neste navegador (o servidor não guardou; ela sobe na próxima vez que a empresa for aberta aqui)'
+          : 'a planilha não foi guardada (a empresa envia de novo)'
+    );
     return `${partes.join('; ')}.`;
   }
 

@@ -6,8 +6,8 @@
  * A lógica fica em entradas.js e cfop.js; tudo roda no navegador.
  * O relatório de fornecedores vem sozinho da Consulta em lote; um arquivo enviado aqui fica no lugar dele até
  * Limpar arquivos.
- * Os arquivos enviados aqui, os CFOPs marcados e os campos da conta ficam guardados no navegador para a empresa
- * (guardados.js) até Limpar arquivos: ao entrar de novo, mesmo depois de sair do sistema, tudo volta sozinho.
+ * Os arquivos enviados aqui, os CFOPs marcados e os campos da conta ficam guardados na conta da empresa (guardados.js)
+ * até Limpar arquivos: ao entrar de novo, em qualquer computador e mesmo depois de sair do sistema, tudo volta sozinho.
  */
 (function () {
   'use strict';
@@ -174,7 +174,7 @@
   /**
    * Põe no quadro o relatório da Consulta em lote, se houver (e esvazia o quadro se ela não tiver mais resultado).
    * Arquivo enviado aqui fica no lugar. Devolve true se o quadro mudou.
-   * v: o relatório (o que a moldura das abas tem, se não for dado; o guardado no navegador, ao entrar de novo).
+   * v: o relatório (o que a moldura das abas tem, se não for dado; o guardado na conta, ao entrar de novo).
    */
   function usarConsulta(v) {
     if (estado.origemForn === 'arquivo' || !window.AbaDoSite || !window.AbaDoSite.ler) return false;
@@ -204,7 +204,7 @@
     mexeu = true;
     clearTimeout(esperaCampos);
     if (guardados) guardados.apagar(...Object.values(G_ARQUIVO), G_CAMPOS);
-    Object.keys(noNavegador).forEach((tipo) => (noNavegador[tipo] = false));
+    Object.keys(guardadoEm).forEach((tipo) => (guardadoEm[tipo] = ''));
     Object.assign(estado, { fornecedores: null, entradas: null, saidas: null, nomeForn: '', nomeEnt: '', nomeSai: '', origemForn: '', cruz: null, cred: null });
     estado.abertos.clear();
     estado.marcados.clear();
@@ -681,7 +681,7 @@
   el.baixar.addEventListener('click', baixar);
   el.limpar.addEventListener('click', limpar);
 
-  // ---------------------------------------------------------------- guardado neste navegador
+  // ---------------------------------------------------------------- guardado na conta da empresa
 
   /** O que fica guardado para a empresa (guardados.js), quando o login terminar. */
   let guardados = null;
@@ -692,22 +692,30 @@
   let consultaGuardada;
   const G_ARQUIVO = { fornecedores: 'mov:fornecedores', entradas: 'mov:entradas', saidas: 'mov:saidas' };
   const G_CAMPOS = 'mov:campos';
-  /** Quais arquivos da tela estão guardados de fato (o navegador pode recusar: janela anônima, espaço cheio). */
-  const noNavegador = { fornecedores: false, entradas: false, saidas: false };
+  /**
+   * Onde cada arquivo da tela ficou guardado: 'nuvem' (na conta, vale em qualquer computador), 'local' (só neste
+   * navegador: o servidor não respondeu) ou '' (em lugar nenhum: janela anônima, espaço cheio).
+   */
+  const guardadoEm = { fornecedores: '', entradas: '', saidas: '' };
+  const ondeGuardou = (g) => (!g ? '' : g.nuvem ? 'nuvem' : 'local');
 
   function mostrarGuardado() {
-    const tem =
-      (estado.origemForn === 'arquivo' && noNavegador.fornecedores) || (estado.entradas && noNavegador.entradas) || (estado.saidas && noNavegador.saidas);
-    el.guardado.textContent = tem
-      ? 'Os arquivos ficam guardados neste navegador para a sua empresa. Continuam aqui mesmo depois de sair do sistema, até alguém clicar em Limpar arquivos.'
-      : '';
-    el.guardado.hidden = !tem;
+    const na = [
+      estado.origemForn === 'arquivo' && guardadoEm.fornecedores,
+      estado.entradas && guardadoEm.entradas,
+      estado.saidas && guardadoEm.saidas,
+    ].filter(Boolean);
+    el.guardado.textContent = !na.length
+      ? ''
+      : na.every((o) => o === 'nuvem')
+        ? 'Os arquivos ficam guardados na conta da sua empresa: abrem em qualquer computador, mesmo depois de sair do sistema, até alguém clicar em Limpar arquivos.'
+        : 'Algum arquivo ficou guardado só neste navegador: o servidor não guardou desta vez. Ele tenta de novo na próxima vez que a aba abrir.';
+    el.guardado.hidden = !na.length;
   }
 
   async function guardarArquivo(tipo, nome, bytes) {
     if (!guardados || !G_ARQUIVO[tipo]) return;
-    const em = await guardados.gravar(G_ARQUIVO[tipo], { nome, bytes });
-    noNavegador[tipo] = !!em;
+    guardadoEm[tipo] = ondeGuardou(await guardados.gravar(G_ARQUIVO[tipo], { nome, bytes }));
     mostrarGuardado();
   }
 
@@ -742,7 +750,7 @@
         const lido = E.identificar(window.XLSX, new Uint8Array(g.bytes));
         if (lido.tipo !== tipos[i]) throw new Error(`guardado como ${tipos[i]}, mas é ${lido.tipo}`);
         colocar(lido, g.nome || 'Planilha');
-        noNavegador[tipos[i]] = true;
+        guardadoEm[tipos[i]] = ondeGuardou(g);
       } catch (e) {
         console.warn('Arquivo guardado:', e);
         if (window.XLSX) estragados.push(G_ARQUIVO[tipos[i]]); // sem a biblioteca, tenta de novo da próxima vez

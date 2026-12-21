@@ -4,7 +4,7 @@
  * dentro dela na primeira vez e depois fica aberta, escondida, enquanto a pessoa está em outra aba. Trocar de aba só
  * mostra outra janela: a planilha enviada, os resultados, o que foi digitado e até uma consulta em andamento continuam
  * lá. Recarregar a página (F5) ou sair do sistema fecha as janelas; os arquivos enviados voltam porque ficam guardados
- * no navegador para a empresa (js/guardados.js) até alguém clicar em Limpar.
+ * na conta da empresa (js/guardados.js), em qualquer computador, até alguém clicar em Limpar.
  *
  * Este arquivo vai na moldura (index.html, <html data-casca>) e no começo do <head> de cada aba:
  * - aba aberta sozinha (endereço digitado, favorito): vai para a moldura já nessa aba;

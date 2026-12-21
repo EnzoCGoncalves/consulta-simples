@@ -746,7 +746,8 @@
 
   /*
    * Entrou de novo direto no Painel: Entradas e Faturamento ainda não abriu nesta visita. Se a empresa deixou arquivos
-   * guardados lá (js/guardados.js), a aba abre escondida, traz os arquivos de volta e manda os dados para cá.
+   * guardados lá (na conta, js/guardados.js: vale em qualquer computador), a aba abre escondida, traz os arquivos de
+   * volta e manda os dados para cá.
    */
   (async () => {
     if (estado.dados || !window.Guardados || !window.AbaDoSite || !window.AbaDoSite.carregar) return;

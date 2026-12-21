@@ -163,6 +163,26 @@ async function buscarEmpresa(sb, id) {
   return data;
 }
 
+/**
+ * Apaga os arquivos que a empresa deixou guardados na conta (Storage, balde "arquivos", pasta <empresa>/<nome>/).
+ * Nunca impede a exclusão: sem o balde (9-arquivos-na-conta.sql não rodou) ou se falhar, só ficam para trás.
+ */
+async function apagarArquivos(sb, empresaId) {
+  try {
+    const balde = sb.storage.from('arquivos');
+    const { data: pastas, error } = await balde.list(empresaId, { limit: 1000 });
+    if (error || !pastas) return;
+    for (const pasta of pastas) {
+      const caminho = `${empresaId}/${pasta.name}`;
+      const { data: arquivos, error: e } = await balde.list(caminho, { limit: 1000 });
+      if (e || !arquivos || !arquivos.length) continue;
+      await balde.remove(arquivos.map((a) => `${caminho}/${a.name}`));
+    }
+  } catch (e) {
+    console.warn('Arquivos da empresa excluída não apagados:', e);
+  }
+}
+
 async function buscarPerfil(sb, id) {
   const { data, error } = await sb.from('perfis').select('id, email, papel').eq('id', id).maybeSingle();
   if (error) throw erroBanco(error);
@@ -214,7 +234,7 @@ const ACOES = {
     return { empresa: data };
   },
 
-  /** Apaga a empresa, os usuários, os fornecedores e os resultados salvos dela (on delete cascade). Não dá para desfazer. */
+  /** Apaga a empresa, os usuários, os fornecedores, os resultados salvos (on delete cascade) e os arquivos guardados dela. Não dá para desfazer. */
   async excluirEmpresa(sb, dados, admin) {
     const id = uuid(dados.id, 'Empresa');
     if (id === admin.empresaId) throw new ErroAdmin('Não dá para excluir a empresa do administrador.');
@@ -230,6 +250,7 @@ const ACOES = {
     }
     const { error: e } = await sb.from('empresas').delete().eq('id', id);
     if (e) throw erroBanco(e);
+    await apagarArquivos(sb, id);
     return { excluida: id, usuarios: (perfis || []).length };
   },
 

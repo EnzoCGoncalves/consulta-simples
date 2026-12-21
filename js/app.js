@@ -1,7 +1,7 @@
 /*
  * Interface da Consulta em lote (consulta.html): uma planilha por vez, mais os CNPJs digitados no formulário.
  * A lógica (CNPJ, APIs, Excel) fica em nucleo.js; os resultados salvos, no servidor, em base.js; a planilha guardada
- * no navegador até Limpar arquivo, em guardados.js.
+ * na conta da empresa (vale em qualquer computador) até Limpar arquivo, em guardados.js.
  */
 (function () {
   'use strict';
@@ -79,10 +79,10 @@
     perfil: null, // usuário logado (para o registro de uso)
     receitaContada: new Set(), // resultados da Receita já registrados no uso (cnpj:instante)
     ocupado: false, // lendo a planilha
-    bytesArquivo: null, // a planilha enviada, para guardar no navegador
+    bytesArquivo: null, // a planilha enviada, para guardar na conta da empresa
   };
 
-  /** O que fica guardado neste navegador para a empresa (guardados.js), quando o login terminar. */
+  /** O que fica guardado na conta da empresa (guardados.js), quando o login terminar. */
   let guardados = null;
   const G_CONSULTA = 'consulta'; // a planilha, os CNPJs digitados e se já foi consultada
   const G_RELATORIO = 'relatorio-consulta'; // o relatório que vai para Entradas e Faturamento
@@ -333,7 +333,7 @@
     if (estado.rodando || estado.ocupado || estado.verificacao.rodando) return;
     Object.assign(estado, { nomeArquivo: '', nomeAba: '', linhas: [], consultas: new Map(), receita: new Map(), executou: false, cancelado: false, filtro: '', bytesArquivo: null });
     if (guardados) guardados.apagar(G_CONSULTA, G_RELATORIO);
-    mostrarGuardado(0);
+    mostrarGuardado(null);
     indexar();
     el.resumo.replaceChildren();
     el.resumo.hidden = true;
@@ -345,20 +345,23 @@
     el.arquivo.focus();
   }
 
-  // ------------------------------------------------------------ guardado neste navegador
+  // ------------------------------------------------------------ guardado na conta da empresa
 
   /*
-   * A planilha e os CNPJs digitados ficam guardados no navegador (guardados.js) para a empresa, até Limpar arquivo:
-   * ao entrar de novo, mesmo depois de sair do sistema, eles voltam para a tela com os resultados já salvos no
-   * servidor, sem consultar nada. O que ainda não tinha resultado fica para "Consultar pendentes".
+   * A planilha e os CNPJs digitados ficam guardados na conta da empresa (guardados.js), até Limpar arquivo: ao entrar
+   * de novo, em qualquer computador e mesmo depois de sair do sistema, eles voltam para a tela com os resultados já
+   * salvos no servidor, sem consultar nada. O que ainda não tinha resultado fica para "Consultar pendentes".
    */
 
-  /** Avisa, embaixo do resumo, desde quando o que está na tela está guardado (0 = não está). */
-  function mostrarGuardado(em) {
+  /** Avisa, embaixo do resumo, desde quando o que está na tela está guardado (g: { em, nuvem }; null = não está). */
+  function mostrarGuardado(g) {
     if (!el.guardado) return;
-    el.guardado.textContent = em
-      ? `Guardado neste navegador para a sua empresa (${window.Guardados.quando(em)}). Continua aqui mesmo depois de sair do sistema, até alguém clicar em Limpar arquivo.`
-      : '';
+    const em = g && g.em;
+    el.guardado.textContent = !em
+      ? ''
+      : g.nuvem
+        ? `Guardado na conta da sua empresa (${window.Guardados.quando(em)}). Abre em qualquer computador, mesmo depois de sair do sistema, até alguém clicar em Limpar arquivo.`
+        : `Guardado só neste navegador (${window.Guardados.quando(em)}): o servidor não guardou desta vez. Ele tenta de novo na próxima vez que a aba abrir.`;
     el.guardado.hidden = !em;
   }
 
@@ -367,8 +370,8 @@
     if (!guardados) return;
     const digitados = estado.linhas.filter((l) => l.digitado).map((l) => ({ cnpj: l.cnpj, nome: l.empresa || '' }));
     if (!estado.bytesArquivo && !digitados.length) return;
-    const em = await guardados.gravar(G_CONSULTA, { nome: estado.nomeArquivo, bytes: estado.bytesArquivo, digitados, consultou: estado.executou });
-    if (estado.linhas.length) mostrarGuardado(em); // se limparam enquanto gravava, o aviso não volta
+    const g = await guardados.gravar(G_CONSULTA, { nome: estado.nomeArquivo, bytes: estado.bytesArquivo, digitados, consultou: estado.executou });
+    if (estado.linhas.length) mostrarGuardado(g); // se limparam enquanto gravava, o aviso não volta
   }
 
   /** Põe na tabela os resultados já salvos para a empresa, sem consultar nada. Devolve quantos CNPJs tinham. */
@@ -387,7 +390,7 @@
     return n;
   }
 
-  /** Traz de volta o que a empresa deixou guardado neste navegador (ao abrir a aba). */
+  /** Traz de volta o que a empresa deixou guardado na conta (ao abrir a aba), de qualquer computador. */
   async function restaurar() {
     if (!guardados || estado.linhas.length || estado.rodando || estado.ocupado) return;
     estado.ocupado = true;
@@ -422,7 +425,7 @@
       // Sem nenhum resultado salvo valendo (venceram), o relatório guardado de antes também não vale.
       if (!estado.executou) guardados.apagar(G_RELATORIO);
       renderizarTabela();
-      mostrarGuardado(g.em);
+      mostrarGuardado(g);
     } catch (e) {
       console.warn('Planilha guardada:', e);
       Object.assign(estado, { nomeArquivo: '', nomeAba: '', linhas: [], consultas: new Map(), receita: new Map(), executou: false, filtro: '', bytesArquivo: null });
@@ -1026,6 +1029,18 @@
   let vezPublicacao = 0;
   let esperaPublicacao = 0;
 
+  /** Marca curta de um texto (para saber se o resultado mudou). */
+  function assinatura(texto) {
+    let a = 0x811c9dc5;
+    let b = 0x9e3779b1;
+    for (let i = 0; i < texto.length; i++) {
+      const c = texto.charCodeAt(i);
+      a = Math.imul(a ^ c, 0x01000193);
+      b = Math.imul(b ^ c, 0x85ebca6b) ^ (b >>> 13);
+    }
+    return `r${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}-${texto.length}`;
+  }
+
   function agendarPublicacao() {
     if (!window.AbaDoSite || !window.AbaDoSite.publicar) return;
     clearTimeout(esperaPublicacao);
@@ -1053,8 +1068,9 @@
     if (vez !== vezPublicacao) return;
     window.AbaDoSite.publicar(CHAVE_RELATORIO, valor);
     // Guardado também, para Entradas e Faturamento achar o relatório quando abrir antes desta aba (ao entrar de novo).
+    // A assinatura é o próprio resultado: o Excel sai com outros bytes a cada vez, e o mesmo resultado não sobe de novo.
     if (guardados) {
-      if (valor) guardados.gravar(G_RELATORIO, { bytes: valor.bytes, arquivo: valor.arquivo });
+      if (valor) guardados.gravar(G_RELATORIO, { bytes: valor.bytes, arquivo: valor.arquivo, assinatura: assinatura(resultado) });
       else guardados.apagar(G_RELATORIO);
     }
   }
