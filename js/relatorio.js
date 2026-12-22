@@ -147,7 +147,7 @@
     return m ? Math.round((Date.UTC(+m[3], +m[2] - 1, +m[1]) - Date.UTC(1899, 11, 30)) / 86400000) : null;
   }
 
-  // Posições em cellXfs (ver ESTILOS).
+  // Posições em cellXfs (ver XFS).
   const E = { normal: 0, titulo: 1, suave: 2, cabecalho: 3, texto: 4, inteiro: 5, porcento: 6, data: 7, quebra: 8, link: 9, totalTexto: 10, totalInteiro: 11, totalPorcento: 12, subtitulo: 13, aviso: 14, dinamica: 15, cabecalhoCentro: 16, dinheiro: 17, totalDinheiro: 18 };
 
   const fonte = (extra, cor) => `<font>${extra}<color rgb="FF${cor}"/><name val="Calibri"/><family val="2"/></font>`;
@@ -155,38 +155,78 @@
     `<xf numFmtId="${num}" fontId="${f}" fillId="${fill}" borderId="${borda}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"${extra || ''}${
       alinha ? ` applyAlignment="1"><alignment ${alinha}/></xf>` : '/>'
     }`;
-  const ESTILOS =
-    `${XML}<styleSheet xmlns="${NS}"><numFmts count="2"><numFmt numFmtId="164" formatCode="0.0%"/><numFmt numFmtId="165" formatCode="dd/mm/yyyy"/></numFmts>` +
-    `<fonts count="8">${fonte('<sz val="11"/>', '1F2933')}${fonte('<b/><sz val="18"/>', VERDE)}${fonte('<sz val="10"/>', '667085')}${fonte('<b/><sz val="11"/>', 'FFFFFF')}` +
-    `${fonte('<u/><sz val="11"/>', '0B5CAD')}${fonte('<b/><sz val="11"/>', '1F2933')}${fonte('<b/><sz val="13"/>', '1F2933')}${fonte('<b/><sz val="11"/>', '9A5B00')}</fonts>` +
-    `<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF${VERDE}"/><bgColor indexed="64"/></patternFill></fill></fills>` +
-    '<borders count="3"><border><left/><right/><top/><bottom/><diagonal/></border>' +
-    '<border><left/><right/><top/><bottom style="thin"><color rgb="FFDDE2E8"/></bottom><diagonal/></border>' +
-    '<border><left/><right/><top style="thin"><color rgb="FF667085"/></top><bottom/><diagonal/></border></borders>' +
-    '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="19">' +
-    [
-      xf(0, 0, 0, 0),
-      xf(0, 1, 0, 0),
-      xf(0, 2, 0, 0),
-      xf(0, 3, 2, 0, 'vertical="center" wrapText="1"'),
-      xf(49, 0, 0, 0),
-      xf(3, 0, 0, 1, 'horizontal="center" vertical="center"'),
-      xf(164, 0, 0, 1, 'horizontal="center" vertical="center"'),
-      xf(165, 0, 0, 0, 'horizontal="left"'),
-      xf(0, 0, 0, 1, 'vertical="center" wrapText="1"'),
-      xf(0, 4, 0, 1, 'vertical="center"'),
-      xf(0, 5, 0, 2),
-      xf(3, 5, 0, 2, 'horizontal="center"'),
-      xf(164, 5, 0, 2, 'horizontal="center"'),
-      xf(0, 6, 0, 0),
-      xf(0, 7, 0, 0),
-      xf(0, 0, 0, 0, '', ' pivotButton="1"'),
-      xf(0, 3, 2, 0, 'horizontal="center" vertical="center" wrapText="1"'),
-      xf(4, 0, 0, 1, 'vertical="center"'),
-      xf(4, 5, 0, 2),
-    ].join('') +
-    '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles><dxfs count="0"/>' +
-    '<tableStyles count="0" defaultTableStyle="TableStyleMedium2" defaultPivotStyle="PivotStyleLight16"/></styleSheet>';
+  const lado = (tag, corLinha) => (corLinha ? `<${tag} style="thin"><color rgb="FF${corLinha}"/></${tag}>` : `<${tag}/>`);
+  const borda = (e, d, c, b) => `<border>${lado('left', e)}${lado('right', d)}${lado('top', c)}${lado('bottom', b)}<diagonal/></border>`;
+  const fundo = (hex) => `<fill><patternFill patternType="solid"><fgColor rgb="FF${hex}"/><bgColor indexed="64"/></patternFill></fill>`;
+  const FORMATOS = ['0.0%', 'dd/mm/yyyy']; // numFmtId 164 em diante
+  const FONTES = [
+    fonte('<sz val="11"/>', '1F2933'),
+    fonte('<b/><sz val="18"/>', VERDE),
+    fonte('<sz val="10"/>', '667085'),
+    fonte('<b/><sz val="11"/>', 'FFFFFF'),
+    fonte('<u/><sz val="11"/>', '0B5CAD'),
+    fonte('<b/><sz val="11"/>', '1F2933'),
+    fonte('<b/><sz val="13"/>', '1F2933'),
+    fonte('<b/><sz val="11"/>', '9A5B00'),
+  ];
+  const FUNDOS = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>', fundo(VERDE)];
+  const BORDAS = [borda(), borda('', '', '', 'DDE2E8'), borda('', '', '667085', '')];
+  const XFS = [
+    xf(0, 0, 0, 0),
+    xf(0, 1, 0, 0),
+    xf(0, 2, 0, 0),
+    xf(0, 3, 2, 0, 'vertical="center" wrapText="1"'),
+    xf(49, 0, 0, 0),
+    xf(3, 0, 0, 1, 'horizontal="center" vertical="center"'),
+    xf(164, 0, 0, 1, 'horizontal="center" vertical="center"'),
+    xf(165, 0, 0, 0, 'horizontal="left"'),
+    xf(0, 0, 0, 1, 'vertical="center" wrapText="1"'),
+    xf(0, 4, 0, 1, 'vertical="center"'),
+    xf(0, 5, 0, 2),
+    xf(3, 5, 0, 2, 'horizontal="center"'),
+    xf(164, 5, 0, 2, 'horizontal="center"'),
+    xf(0, 6, 0, 0),
+    xf(0, 7, 0, 0),
+    xf(0, 0, 0, 0, '', ' pivotButton="1"'),
+    xf(0, 3, 2, 0, 'horizontal="center" vertical="center" wrapText="1"'),
+    xf(4, 0, 0, 1, 'vertical="center"'),
+    xf(4, 5, 0, 2),
+  ];
+
+  /**
+   * Estilo fora da lista E, para abas desenhadas (js/painel-excel.js). Devolve a posição em cellXfs; pedir de novo o mesmo
+   * estilo devolve a mesma. o: { tam, negrito, cor, fundo, borda: [esquerda, direita, cima, baixo] (cores), num (formato do
+   * Excel), h, v (alinhamento), quebra (texto em várias linhas), recuo }.
+   */
+  function estilo(pasta, o) {
+    const x = pasta.estilos || (pasta.estilos = { formatos: FORMATOS.slice(), fontes: FONTES.slice(), fundos: FUNDOS.slice(), bordas: BORDAS.slice(), xfs: XFS.slice() });
+    const posicao = (lista, v) => {
+      const i = lista.indexOf(v);
+      return i < 0 ? lista.push(v) - 1 : i;
+    };
+    const alinha = `${o.h ? `horizontal="${o.h}" ` : ''}vertical="${o.v || 'center'}"${o.quebra ? ' wrapText="1"' : ''}${o.recuo ? ` indent="${o.recuo}"` : ''}`;
+    return posicao(
+      x.xfs,
+      xf(
+        o.num ? 164 + posicao(x.formatos, o.num) : 0,
+        posicao(x.fontes, fonte(`${o.negrito ? '<b/>' : ''}<sz val="${o.tam || 11}"/>`, o.cor || '1F2933')),
+        o.fundo ? posicao(x.fundos, fundo(o.fundo)) : 0,
+        o.borda && o.borda.some(Boolean) ? posicao(x.bordas, borda(...o.borda)) : 0,
+        alinha
+      )
+    );
+  }
+
+  function estilosXml(x) {
+    const grupo = (tag, lista) => `<${tag} count="${lista.length}">${lista.join('')}</${tag}>`;
+    return (
+      `${XML}<styleSheet xmlns="${NS}">${grupo('numFmts', x.formatos.map((f, i) => `<numFmt numFmtId="${164 + i}" formatCode="${esc(f)}"/>`))}` +
+      `${grupo('fonts', x.fontes)}${grupo('fills', x.fundos)}${grupo('borders', x.bordas)}` +
+      `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>${grupo('cellXfs', x.xfs)}` +
+      '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles><dxfs count="0"/>' +
+      '<tableStyles count="0" defaultTableStyle="TableStyleMedium2" defaultPivotStyle="PivotStyleLight16"/></styleSheet>'
+    );
+  }
 
   // Destaque 1: verde menos saturado que o do site, porque a tabela e os botões usam tons claros dele.
   const cor = (nome, hex) => `<a:${nome}><a:srgbClr val="${hex}"/></a:${nome}>`;
@@ -223,11 +263,16 @@
     };
   }
 
-  /** v: texto, número, null (vazio) ou { f: fórmula, v: valor já calculado }. */
+  /** v: texto, número, null (vazio), { f: fórmula, v: valor já calculado } ou { partes: [{ t, cor, tam, negrito }] } (texto em cores). */
   function celula(pasta, c, r, v, s) {
     const at = `r="${letra(c)}${r}"${s ? ` s="${s}"` : ''}`;
     if (v == null || v === '') return s ? `<c ${at}/>` : '';
     if (typeof v === 'number') return `<c ${at}><v>${v}</v></c>`;
+    if (v.partes) {
+      const parte = (p) =>
+        `<r><rPr>${p.negrito ? '<b/>' : ''}<sz val="${p.tam || 11}"/><color rgb="FF${p.cor || '1F2933'}"/><rFont val="Calibri"/><family val="2"/></rPr><t xml:space="preserve">${esc(p.t)}</t></r>`;
+      return `<c ${at} t="inlineStr"><is>${v.partes.map(parte).join('')}</is></c>`;
+    }
     if (typeof v === 'object') {
       const t = typeof v.v === 'string';
       return `<c ${at}${t ? ' t="str"' : ''}><f>${esc(v.f)}</f><v>${esc(v.v)}</v></c>`;
@@ -236,6 +281,38 @@
   }
   const linhaXml = (r, celulas, altura) => `<row r="${r}"${altura ? ` ht="${altura}" customHeight="1"` : ''}>${celulas.join('')}</row>`;
 
+  /**
+   * Barras dentro das células (0 = vazia, 1 = cheia), de cor lisa: o Excel 2007 só faz com degradê, o resto vai na extensão.
+   * barras: [{ ref, cor }].
+   */
+  function barrasXml(barras) {
+    const id = (i) => `{7B1C0F00-0000-4000-8000-${String(i + 1).padStart(12, '0')}}`;
+    const limites = (tag, valor) => [0, 1].map((v) => valor(tag, v)).join('');
+    return {
+      regras: barras
+        .map(
+          (b, i) =>
+            `<conditionalFormatting sqref="${b.ref}"><cfRule type="dataBar" priority="${i + 1}"><dataBar showValue="0">${limites('cfvo', (t, v) => `<${t} type="num" val="${v}"/>`)}<color rgb="FF${b.cor}"/></dataBar>` +
+            `<extLst><ext uri="{B025F937-C7B1-47D3-B67F-A62EFF666E3E}" xmlns:x14="${NS_X14}"><x14:id>${id(i)}</x14:id></ext></extLst></cfRule></conditionalFormatting>`
+        )
+        .join(''),
+      extensao:
+        `<ext uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}" xmlns:x14="${NS_X14}"><x14:conditionalFormattings>` +
+        barras
+          .map(
+            (b, i) =>
+              `<x14:conditionalFormatting xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x14:cfRule type="dataBar" id="${id(i)}"><x14:dataBar minLength="0" maxLength="100" showValue="0" gradient="0">` +
+              `${limites('x14:cfvo', (t, v) => `<${t} type="num"><xm:f>${v}</xm:f></${t}>`)}<x14:negativeFillColor rgb="FFB42318"/><x14:axisColor rgb="FF000000"/></x14:dataBar></x14:cfRule><xm:sqref>${b.ref}</xm:sqref></x14:conditionalFormatting>`
+          )
+          .join('') +
+        '</x14:conditionalFormattings></ext>',
+    };
+  }
+
+  /**
+   * o: { nome, cor (da guia), linhas, larguras, semGrade, congelar, repetir (linha do título na impressão), tabelas, links,
+   * desenho, dinamica, filtros, mesclar ([refs]), barras (barrasXml), retrato (imprime em pé) }.
+   */
   function adicionarAba(pasta, o) {
     const n = pasta.abas.length + 1;
     const rels = [];
@@ -244,6 +321,8 @@
       return `rId${rels.length}`;
     };
     let fim = '';
+    const barras = o.barras && o.barras.length ? barrasXml(o.barras) : { regras: '', extensao: '' };
+    let extensoes = barras.extensao;
     if (o.desenho) {
       const id = relacionar(`${REL}drawing`, `../drawings/${o.desenho}.xml`);
       fim += `<drawing r:id="${id}"/>`;
@@ -254,10 +333,11 @@
     if (o.filtros) {
       const id = relacionar(`${REL_MS}slicer`, `../slicers/${o.filtros.arquivo}.xml`);
       const x14 = `xmlns:x14="${NS_X14}"`;
-      fim += o.filtros.deTabela
-        ? `<extLst><ext uri="{3A4CF648-6AED-40f4-86FF-DC5316D8AED3}" xmlns:x15="${NS_X15}"><x14:slicerList ${x14}><x14:slicer r:id="${id}"/></x14:slicerList></ext></extLst>`
-        : `<extLst><ext uri="{A8765BA9-456A-4dab-B4F3-ACF838C121DE}" ${x14}><x14:slicerList><x14:slicer r:id="${id}"/></x14:slicerList></ext></extLst>`;
+      extensoes += o.filtros.deTabela
+        ? `<ext uri="{3A4CF648-6AED-40f4-86FF-DC5316D8AED3}" xmlns:x15="${NS_X15}"><x14:slicerList ${x14}><x14:slicer r:id="${id}"/></x14:slicerList></ext>`
+        : `<ext uri="{A8765BA9-456A-4dab-B4F3-ACF838C121DE}" ${x14}><x14:slicerList><x14:slicer r:id="${id}"/></x14:slicerList></ext>`;
     }
+    if (extensoes) fim += `<extLst>${extensoes}</extLst>`;
     const painel = o.congelar
       ? `<pane ySplit="${o.congelar}" topLeftCell="A${o.congelar + 1}" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A${o.congelar + 1}" sqref="A${o.congelar + 1}"/>`
       : '';
@@ -268,11 +348,12 @@
       })
       .join('');
     const links = o.links && o.links.length ? `<hyperlinks>${o.links.map((l) => `<hyperlink ref="${l.ref}" location="${esc(l.destino)}" display="${esc(l.texto)}"/>`).join('')}</hyperlinks>` : '';
+    const mesclas = o.mesclar && o.mesclar.length ? `<mergeCells count="${o.mesclar.length}">${o.mesclar.map((m) => `<mergeCell ref="${m}"/>`).join('')}</mergeCells>` : '';
     const xml =
       `${XML}<worksheet xmlns="${NS}" xmlns:r="${NS_R}"><sheetPr><tabColor rgb="FF${o.cor || 'A6B0BC'}"/><pageSetUpPr fitToPage="1"/></sheetPr>` +
       `<sheetViews><sheetView${o.semGrade ? ' showGridLines="0"' : ''}${n === 1 ? ' tabSelected="1"' : ''} workbookViewId="0">${painel}</sheetView></sheetViews>` +
-      `<sheetFormatPr defaultRowHeight="15"/><cols>${cols}</cols><sheetData>${o.linhas.join('')}</sheetData>${links}` +
-      '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>' +
+      `<sheetFormatPr defaultRowHeight="15"/><cols>${cols}</cols><sheetData>${o.linhas.join('')}</sheetData>${mesclas}${barras.regras}${links}` +
+      `<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="${o.retrato ? 'portrait' : 'landscape'}" fitToWidth="1" fitToHeight="0"/>` +
       `${fim}</worksheet>`;
     pasta.arquivos[`xl/worksheets/sheet${n}.xml`] = xml;
     pasta.tipos.push([`/xl/worksheets/sheet${n}.xml`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml']);
@@ -661,7 +742,7 @@
       `${pasta.nomes.length ? `<definedNames>${pasta.nomes.join('')}</definedNames>` : ''}<calcPr calcId="191029" fullCalcOnLoad="1"/>` +
       `${temDinamica ? `<pivotCaches><pivotCache cacheId="1" r:id="${idDinamica}"/></pivotCaches>` : ''}${extensoes ? `<extLst>${extensoes}</extLst>` : ''}</workbook>`;
     pasta.arquivos['xl/_rels/workbook.xml.rels'] = relsXml(rels);
-    pasta.arquivos['xl/styles.xml'] = ESTILOS;
+    pasta.arquivos['xl/styles.xml'] = estilosXml(pasta.estilos || { formatos: FORMATOS, fontes: FONTES, fundos: FUNDOS, bordas: BORDAS, xfs: XFS });
     pasta.arquivos['xl/theme/theme1.xml'] = TEMA;
     pasta.arquivos['xl/sharedStrings.xml'] = pasta.xmlTextos();
     pasta.arquivos['_rels/.rels'] = relsXml([`<Relationship Id="rId1" Type="${REL}officeDocument" Target="xl/workbook.xml"/>`]);
@@ -686,7 +767,7 @@
   const nomeArquivo = (d) => `relatorio_fornecedores_${N.hojeISO(d)}.xlsx`;
 
   // Peças para montar outras planilhas com o mesmo visual (ex.: js/entradas.js).
-  const planilha = { E, VERDE, novaPasta, celula, linhaXml, adicionarAba, adicionarTabela, letra, dataExcel, empacotar };
+  const planilha = { E, VERDE, novaPasta, celula, linhaXml, estilo, adicionarAba, adicionarTabela, letra, dataExcel, empacotar };
 
   return { GRUPOS, MOTIVO, classificar, montarFornecedores, contar, gerar, nomeArquivo, planilha };
 });

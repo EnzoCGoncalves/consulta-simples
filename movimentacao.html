@@ -93,12 +93,24 @@
           </label>
           <p id="statusSai" class="arquivo-status" aria-live="polite"></p>
         </div>
+        <div>
+          <label id="zonaEntCfop" class="zona" for="arquivoEntCfop">
+            <input id="arquivoEntCfop" class="oculto" type="file" multiple accept=".xls,.xlsx,.xlsm,application/vnd.ms-excel">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 17v-6"/><path d="m9.5 13.5 2.5-2.5 2.5 2.5"/>
+            </svg>
+            <span class="zona-titulo">Entradas por CFOP (opcional)</span>
+            <span class="zona-sub">O mesmo relatório de Entradas, agrupado por CFOP (.xls). Cria a aba Entradas por CFOP na planilha baixada</span>
+          </label>
+          <p id="statusEntCfop" class="arquivo-status" aria-live="polite"></p>
+        </div>
       </div>
       <p class="dica">Pode arrastar todas de uma vez: o site descobre qual é qual. O Acompanhamento de Entradas não mostra o CNPJ, então o cruzamento é pelo nome do fornecedor.</p>
       <p id="guardado" class="dica" hidden></p>
       <div class="acoes" style="margin-top:12px">
         <button id="limpar" class="botao" type="button" hidden>Limpar arquivos</button>
       </div>
+      <div id="avisoEntCfop" class="aviso-caixa linhas" role="status" hidden></div>
       <div id="erro" class="erro-caixa linhas" role="alert" hidden></div>
     </section>
 
@@ -220,6 +232,7 @@
   <script src="js/nucleo.js"></script>
   <script src="js/relatorio.js"></script>
   <script src="js/cfop.js"></script>
+  <script src="js/painel-excel.js"></script>
   <script src="js/entradas.js"></script>
   <script src="js/grupo.js"></script>
   <script src="js/guardados.js"></script>

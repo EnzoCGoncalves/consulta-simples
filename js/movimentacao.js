@@ -3,7 +3,8 @@
  * mostra o cruzamento numa tabela dinâmica (grupo → fornecedores) com o crédito de CBS e IBS das compras, faz a conta
  * do imposto com o faturamento informado e baixa a planilha. O faturamento pode ser digitado ou vir do Acompanhamento
  * de Saídas (por CFOP: os de faturamento entram, com o ICMS, o IPI e o ISS saindo da base).
- * A lógica fica em entradas.js e cfop.js; tudo roda no navegador.
+ * O Acompanhamento de Entradas agrupado por CFOP é opcional: não muda a conta, vai para a aba Entradas por CFOP da planilha.
+ * A lógica fica em entradas.js, cfop.js e painel-excel.js (a aba Painel da planilha); tudo roda no navegador.
  * O relatório de fornecedores vem sozinho da Consulta em lote; um arquivo enviado aqui fica no lugar dele até
  * Limpar arquivos.
  * Os arquivos enviados aqui, os CFOPs marcados e os campos da conta ficam guardados na conta da empresa (guardados.js)
@@ -28,6 +29,10 @@
     zonaSai: $('zonaSai'),
     arquivoSai: $('arquivoSai'),
     statusSai: $('statusSai'),
+    zonaEntCfop: $('zonaEntCfop'),
+    arquivoEntCfop: $('arquivoEntCfop'),
+    statusEntCfop: $('statusEntCfop'),
+    avisoEntCfop: $('avisoEntCfop'),
     blocoCfop: $('blocoCfop'),
     corpoCfop: $('corpoCfop'),
     rodapeCfop: $('rodapeCfop'),
@@ -74,14 +79,17 @@
 
   // origemForn: de onde veio o relatório de fornecedores ('consulta' = Consulta em lote, 'arquivo' = enviado aqui).
   // abertos: grupos da tabela dinâmica que estão abertos (pelo nome da classificação).
+  // entradasCfop: as entradas agrupadas por CFOP (de Entradas.lerEntradasCfop), só para a planilha.
   // saidas: o Acompanhamento de Saídas (de Entradas.lerSaidas); marcados: os CFOPs que entram no faturamento.
   const estado = {
     fornecedores: null,
     entradas: null,
     saidas: null,
+    entradasCfop: null,
     nomeForn: '',
     nomeEnt: '',
     nomeSai: '',
+    nomeEntCfop: '',
     origemForn: '',
     cruz: null,
     cred: null,
@@ -105,6 +113,7 @@
     fornecedores: { status: 'statusForn', zona: 'zonaForn' },
     entradas: { status: 'statusEnt', zona: 'zonaEnt' },
     saidas: { status: 'statusSai', zona: 'zonaSai' },
+    entradasCfop: { status: 'statusEntCfop', zona: 'zonaEntCfop' },
   };
   const alvo = (tipo) => el[QUADRO[tipo].status];
   function status(tipo, classe, msg) {
@@ -143,6 +152,13 @@
       const sobre = [x.empresa, x.periodo].filter(Boolean).join(', ');
       const n = x.cfops.length;
       status('saidas', 'ok', `${nome}: ${sobre ? `${sobre}, ` : ''}${n} ${n === 1 ? 'CFOP' : 'CFOPs'}, ${estado.marcados.size} de faturamento.`);
+    } else if (r.tipo === 'entradasCfop') {
+      const x = r.entradasCfop;
+      estado.entradasCfop = x;
+      estado.nomeEntCfop = nome;
+      const sobre = [x.empresa, x.periodo].filter(Boolean).join(', ');
+      const n = x.cfops.length;
+      status('entradasCfop', 'ok', `${nome}: ${sobre ? `${sobre}, ` : ''}${n} ${n === 1 ? 'CFOP' : 'CFOPs'}, ${x.cfops.filter((c) => c.credita).length} de compra com crédito.`);
     } else {
       const x = r.fornecedores;
       estado.fornecedores = x;
@@ -216,7 +232,7 @@
     clearTimeout(esperaCampos);
     if (guardados) guardados.apagar(...Object.values(G_ARQUIVO), G_CAMPOS);
     Object.keys(guardadoEm).forEach((tipo) => (guardadoEm[tipo] = ''));
-    Object.assign(estado, { fornecedores: null, entradas: null, saidas: null, nomeForn: '', nomeEnt: '', nomeSai: '', origemForn: '', cruz: null, cred: null });
+    Object.assign(estado, { fornecedores: null, entradas: null, saidas: null, entradasCfop: null, nomeForn: '', nomeEnt: '', nomeSai: '', nomeEntCfop: '', origemForn: '', cruz: null, cred: null });
     estado.abertos.clear();
     estado.marcados.clear();
     for (const tipo of Object.keys(QUADRO)) status(tipo, '', '');
@@ -251,11 +267,12 @@
   }
 
   function atualizar() {
-    el.limpar.hidden = estado.origemForn !== 'arquivo' && !estado.entradas && !estado.saidas;
+    el.limpar.hidden = estado.origemForn !== 'arquivo' && !estado.entradas && !estado.saidas && !estado.entradasCfop;
     mostrarGuardado();
     agendarGrupo();
     estado.cruz = null;
     estado.cred = null;
+    mostrarAvisoEntCfop();
     if (!estado.fornecedores || !estado.entradas) {
       el.cartao.hidden = true;
       el.cartaoImposto.hidden = true;
@@ -271,6 +288,7 @@
       publicarPainel();
       return;
     }
+    mostrarAvisoEntCfop();
     // Arquivos novos: os grupos começam fechados, como na tabela dinâmica do Excel.
     estado.abertos.clear();
     mostrarConfere();
@@ -357,6 +375,13 @@
     const avisos = (s && estado.cruz ? E.conferirSaidas(s, estado.cruz) : []).map((a) => `Atenção: ${a.charAt(0).toLowerCase()}${a.slice(1)}`);
     el.avisoFaturamento.textContent = avisos.join('\n');
     el.avisoFaturamento.hidden = !avisos.length;
+  }
+
+  /** Entradas por CFOP de outra empresa ou período, ou com total diferente das entradas por fornecedor. */
+  function mostrarAvisoEntCfop() {
+    const avisos = estado.entradasCfop && estado.cruz ? E.conferirEntradasCfop(estado.entradasCfop, estado.cruz) : [];
+    el.avisoEntCfop.textContent = avisos.map((a) => `Atenção: ${a.charAt(0).toLowerCase()}${a.slice(1)}`).join('\n');
+    el.avisoEntCfop.hidden = !avisos.length;
   }
 
   // ---------------------------------------------------------------- CFOPs das saídas
@@ -638,7 +663,16 @@
       const p = parametros();
       const imposto = { faturamento: p.faturamento, deducoes: p.deducoes, aliquota: p.aliquota, simples: p.simples };
       const saidas = estado.saidas ? { dados: estado.saidas, marcados: estado.marcados } : null;
-      const bytes = await E.gerar(window.JSZip, estado.cruz, { data, arquivoFornecedores: estado.nomeForn, arquivoEntradas: estado.nomeEnt, arquivoSaidas: estado.nomeSai, imposto, saidas });
+      const bytes = await E.gerar(window.JSZip, estado.cruz, {
+        data,
+        arquivoFornecedores: estado.nomeForn,
+        arquivoEntradas: estado.nomeEnt,
+        arquivoSaidas: estado.nomeSai,
+        arquivoEntradasCfop: estado.nomeEntCfop,
+        imposto,
+        saidas,
+        entradasCfop: estado.entradasCfop,
+      });
       salvarArquivo(bytes, E.nomeArquivo(hoje));
     } catch (e) {
       mostrarErro(`Não deu para gerar a planilha: ${e && e.message ? e.message : e}`);
@@ -653,6 +687,7 @@
     [el.zonaForn, el.arquivoForn, 'fornecedores'],
     [el.zonaEnt, el.arquivoEnt, 'entradas'],
     [el.zonaSai, el.arquivoSai, 'saidas'],
+    [el.zonaEntCfop, el.arquivoEntCfop, 'entradasCfop'],
   ]) {
     let profundidade = 0;
     zona.addEventListener('dragenter', (e) => {
@@ -708,13 +743,13 @@
   let esperaCampos = 0;
   /** O relatório da Consulta em lote guardado lá (para quando ela ainda não abriu nesta visita). */
   let consultaGuardada;
-  const G_ARQUIVO = { fornecedores: 'mov:fornecedores', entradas: 'mov:entradas', saidas: 'mov:saidas' };
+  const G_ARQUIVO = { fornecedores: 'mov:fornecedores', entradas: 'mov:entradas', saidas: 'mov:saidas', entradasCfop: 'mov:entradas-cfop' };
   const G_CAMPOS = 'mov:campos';
   /**
    * Onde cada arquivo da tela ficou guardado: 'nuvem' (na conta, vale em qualquer computador), 'local' (só neste
    * navegador: o servidor não respondeu) ou '' (em lugar nenhum: janela anônima, espaço cheio).
    */
-  const guardadoEm = { fornecedores: '', entradas: '', saidas: '' };
+  const guardadoEm = { fornecedores: '', entradas: '', saidas: '', entradasCfop: '' };
   const ondeGuardou = (g) => (!g ? '' : g.nuvem ? 'nuvem' : 'local');
 
   function mostrarGuardado() {
@@ -722,6 +757,7 @@
       estado.origemForn === 'arquivo' && guardadoEm.fornecedores,
       estado.entradas && guardadoEm.entradas,
       estado.saidas && guardadoEm.saidas,
+      estado.entradasCfop && guardadoEm.entradasCfop,
     ].filter(Boolean);
     el.guardado.textContent = !na.length
       ? ''
