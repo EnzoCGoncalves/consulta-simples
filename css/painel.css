@@ -104,21 +104,33 @@
   background: var(--cartao); border: 1px solid var(--borda); color: var(--suave); font-size: 1.05rem; font-weight: 800; white-space: nowrap;
 }
 
-/* ------------------------------------------------------------ quanto do imposto o crédito paga (medidor) */
-.cobre { display: grid; gap: 12px; }
+/* ------------------------------------------------------------ análise geral do imposto: números, medidor e tabela em % */
+.cobre { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.analise-numeros { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.analise-numeros li { display: grid; align-content: start; gap: 2px; padding: 14px 16px; border-radius: 10px; background: var(--fundo); }
+.analise-numeros li.final { background: var(--sim-fundo); }
+.analise-numeros strong { font-size: 1.9rem; font-weight: 750; line-height: 1.15; letter-spacing: -.01em; }
+.analise-numeros .final strong { color: var(--sim); }
+.analise-rotulo { font-size: .9rem; font-weight: 600; }
+.analise-de { color: var(--suave); font-size: .85rem; }
+.analise-tabela { font-size: .92rem; }
+.analise-tabela th, .analise-tabela td { min-width: 0; padding: 9px 12px; vertical-align: middle; }
+.analise-tabela tbody th, .analise-tabela tfoot th { position: static; box-shadow: none; font-weight: 600; }
+.analise-tabela td { font-weight: 600; }
+.analise-nome { display: inline-flex; align-items: center; gap: 8px; }
+.analise-tabela .chave { flex: none; }
+.analise-tabela .valor-curto { display: none; }
+.analise-tabela .analise-parte th { padding-left: 34px; font-weight: 400; }
+.analise-tabela .analise-parte td { color: var(--suave); font-weight: 400; }
+.analise-tabela tfoot > tr > * { border-bottom: 0; background: var(--sim-fundo); font-weight: 750; }
 .cobre-trilho { position: relative; display: flex; height: 28px; border-radius: 6px; background: color-mix(in srgb, var(--primaria) 16%, var(--cartao)); overflow: hidden; }
 .cobre-parte { display: flex; align-items: center; height: 100%; padding: 0 10px; font-size: .84rem; font-weight: 700; white-space: nowrap; }
 .cobre-credito { flex: none; width: calc(var(--f) * 100%); border-radius: 6px 0 0 6px; background: var(--primaria); color: var(--primaria-texto); transform-origin: left center; }
 .cobre-credito.cheio { border-radius: 6px; }
 .cobre-pagar { flex: 1; min-width: 0; justify-content: flex-end; color: var(--texto); }
-.cobre-legenda { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0; padding: 0; list-style: none; font-size: .9rem; }
-.cobre-legenda li { display: flex; align-items: center; gap: 8px; color: var(--suave); }
-.cobre-legenda strong { color: var(--texto); }
 .chave { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
 .chave-credito { background: var(--primaria); }
 .chave-pagar { background: color-mix(in srgb, var(--primaria) 16%, var(--cartao)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primaria) 35%, var(--cartao)); }
-.cobre-nota { margin: 0; color: var(--suave); font-size: .9rem; }
-.cobre-nota a { color: var(--primaria); font-weight: 700; }
 
 /* ------------------------------------------------------------ compras por tipo de fornecedor (como a tabela dinâmica) */
 .grupos { display: grid; }
@@ -250,6 +262,14 @@
   .conta-item.resultado .conta-valor { font-size: 2.4rem; }
 }
 @media (max-width: 600px) {
+  .analise-numeros { grid-template-columns: 1fr; }
+  .analise-tabela { font-size: .8rem; }
+  .analise-tabela th, .analise-tabela td { padding: 8px 5px; }
+  .analise-tabela .valor-cheio { display: none; }
+  .analise-tabela .valor-curto { display: inline; }
+  .analise-nome { gap: 6px; }
+  .analise-tabela thead th { white-space: normal; }
+  .analise-tabela .analise-parte th { padding-left: 14px; }
   .barra-linha { grid-template-columns: 1fr; gap: 4px; }
   .forn-lista { margin-left: 12px; }
   .grupo-sobre { margin-left: 12px; }

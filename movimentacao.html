@@ -42,6 +42,7 @@
               <th scope="col" class="valor">Imposto (CBS e IBS)</th>
               <th scope="col" class="valor">Crédito das compras</th>
               <th scope="col" class="valor">A pagar</th>
+              <th scope="col" class="valor">% do faturamento</th>
               <th scope="col"><span class="oculto">Ações</span></th>
             </tr>
           </thead>
@@ -146,15 +147,15 @@
       <div class="apuracao" aria-live="polite">
         <div class="apuracao-linha">
           <span>Imposto sobre o faturamento <small id="explicaDebito"></small></span>
-          <strong id="debito">—</strong>
+          <span class="apuracao-valor"><strong id="debito">—</strong><small id="pctDebito"></small></span>
         </div>
         <div class="apuracao-linha">
           <span>(−) Crédito das compras <small>Soma da coluna “Crédito de CBS e IBS” da tabela abaixo</small></span>
-          <strong id="credito">—</strong>
+          <span class="apuracao-valor"><strong id="credito">—</strong><small id="pctCredito"></small></span>
         </div>
         <div id="linhaSaldo" class="apuracao-linha total">
           <span id="rotuloSaldo">(=) CBS e IBS a pagar</span>
-          <strong id="saldo">—</strong>
+          <span class="apuracao-valor"><strong id="saldo">—</strong><small id="pctSaldo"></small></span>
         </div>
         <p id="carga" class="apuracao-nota"></p>
       </div>

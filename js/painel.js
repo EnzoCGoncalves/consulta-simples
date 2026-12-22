@@ -1,8 +1,8 @@
 /*
  * Painel Tributário: os números de Entradas e Faturamento num painel simples, para entender e apresentar em tela cheia.
- * Cada bloco responde uma pergunta: quanto vou pagar (a conta), quanto o crédito ajuda (o medidor), de quem eu compro
- * (os tipos de fornecedor, que abrem como a tabela dinâmica), quem são os maiores e de onde vem o faturamento (os CFOPs das
- * saídas, quando o Acompanhamento de Saídas foi enviado).
+ * Cada bloco responde uma pergunta: quanto vou pagar (a conta), quanto isso pesa e quanto o crédito ajuda (a análise geral,
+ * em % do faturamento e do imposto), de quem eu compro (os tipos de fornecedor, que abrem como a tabela dinâmica), quem são
+ * os maiores e de onde vem o faturamento (os CFOPs das saídas, quando o Acompanhamento de Saídas foi enviado).
  * Não lê arquivo nenhum: recebe da aba Entradas e Faturamento (AbaDoSite, chave 'painel-tributario') o cruzamento das
  * compras com os fornecedores e o que foi digitado lá, e se refaz a cada mudança. A conta é a mesma da tabela dinâmica
  * e da planilha (Entradas.creditos e Entradas.apurar).
@@ -400,7 +400,59 @@
     el.conta.replaceChildren(...itens);
   }
 
-  // ------------------------------------------------------------ quanto do imposto o crédito paga
+  // ------------------------------------------------------------ análise geral: cada parte em % do imposto e do faturamento
+
+  /** Os três números da análise: o imposto antes do crédito, quanto o crédito paga e quanto fica. */
+  function numerosDaAnalise(c, aliq) {
+    const sobra = c.saldo < 0;
+    const numeros = [
+      { pct: c.cargaBruta, rotulo: 'Imposto antes do crédito', de: c.deducoes ? `do faturamento (${aliq}% da base sem ICMS, IPI e ISS)` : 'do faturamento' },
+      { pct: c.cobre, rotulo: sobra ? 'Crédito das compras' : 'Pago com o crédito das compras', de: 'do imposto' },
+      { pct: Math.abs(c.carga), rotulo: sobra ? 'Crédito que sobra' : 'Imposto a pagar', de: 'do faturamento', classe: 'final' },
+    ];
+    return criar(
+      'ul',
+      { class: 'analise-numeros' },
+      numeros.map((n, i) =>
+        criar('li', { class: `anima-surgir${n.classe ? ` ${n.classe}` : ''}`, style: { '--atraso': `${(0.25 + i * 0.08).toFixed(2)}s` } }, [
+          criar('span', { class: 'analise-rotulo', text: n.rotulo }),
+          criar('strong', { text: porcento(n.pct) }),
+          criar('span', { class: 'analise-de', text: n.de }),
+        ])
+      )
+    );
+  }
+
+  /** A tabela da análise: o imposto (100%), o crédito de cada tipo de fornecedor e o que fica a pagar. */
+  function tabelaDaAnalise(c, grupos) {
+    const sobra = c.saldo < 0;
+    const chave = (classe) => criar('span', { class: `chave ${classe}`, 'aria-hidden': 'true' });
+    const linha = (marca, rotulo, valor, classe, menos) => {
+      const sinal = (t) => (menos && valor > 0 && !t.startsWith('<') ? `− ${t}` : t); // "< 0,1%" fica sem o sinal
+      return criar('tr', { class: classe }, [
+        criar('th', { scope: 'row' }, criar('span', { class: 'analise-nome' }, [marca, criar('span', { text: rotulo })])),
+        // No celular vai o valor abreviado, para as duas porcentagens caberem na tela.
+        criar('td', { class: 'valor' }, [criar('span', { class: 'valor-cheio', text: sinal(dinheiro(valor)) }), criar('span', { class: 'valor-curto', text: sinal(compacto(valor)) })]),
+        criar('td', { class: 'valor', text: sinal(porcento(parte(valor, c.debito))) }),
+        criar('td', { class: 'valor', text: sinal(porcento(parte(valor, c.faturamento))) }),
+      ]);
+    };
+    const comCredito = grupos.filter((g) => g.credito > 0);
+    return criar('div', { class: 'tabela-rolagem', tabindex: '0', role: 'region', 'aria-label': 'Análise do imposto em porcentagem' }, [
+      criar('table', { class: 'analise-tabela' }, [
+        criar('thead', null, criar('tr', null, [
+          criar('th', { scope: 'col', text: 'Análise' }),
+          ...['Valor', '% do imposto', '% do faturamento'].map((t) => criar('th', { scope: 'col', class: 'valor', text: t })),
+        ])),
+        criar('tbody', null, [
+          linha(null, 'Imposto sobre o faturamento', c.debito),
+          linha(chave('chave-credito'), 'Crédito das compras', c.credito, null, true),
+          ...comCredito.map((g) => linha(amostra(g), g.curto, g.credito, 'analise-parte', true)),
+        ]),
+        criar('tfoot', null, linha(sobra ? null : chave('chave-pagar'), sobra ? 'Crédito que sobra' : 'A pagar', Math.abs(c.saldo))),
+      ]),
+    ]);
+  }
 
   function mostrarCobre() {
     const c = estado.modelo.conta;
@@ -410,36 +462,33 @@
     const f = sobra ? 1 : parte(c.credito, c.debito);
     const pago = Math.min(c.credito, c.debito);
     const pagar = Math.max(0, c.saldo);
-    el.subCobre.textContent = sobra
-      ? `Imposto de ${dinheiro(c.debito)} sobre o faturamento. O crédito das compras paga tudo.`
-      : `Imposto de ${dinheiro(c.debito)} sobre o faturamento. O crédito das compras paga uma parte e o resto sai do caixa.`;
+    el.subCobre.textContent = E.fraseDaCarga(c);
 
     const credito = comDica(
-      criar('span', { class: `cobre-parte cobre-credito anima-revelar${f >= 1 ? ' cheio' : ''}`, style: { '--f': f, '--atraso': '.35s' } }, criar('span', { text: `${porcento(f)} pago com crédito` })),
+      criar('span', { class: `cobre-parte cobre-credito anima-revelar${f >= 1 ? ' cheio' : ''}`, style: { '--f': f, '--atraso': '.35s' } }, criar('span', { 'data-longo': `${porcento(f)} pago com crédito`, 'data-curto': porcento(f) })),
       { nome: 'Pago com o crédito das compras', valor: dinheiro(pago), linhas: [['Parte do imposto', porcento(f)]] }
     );
-    const resto = f < 1 ? comDica(criar('span', { class: 'cobre-parte cobre-pagar' }, criar('span', { text: `${porcento(1 - f)} a pagar` })), { nome: 'A pagar', valor: dinheiro(pagar), linhas: [['Parte do imposto', porcento(1 - f)]] }) : null;
+    const resto = f < 1 ? comDica(criar('span', { class: 'cobre-parte cobre-pagar' }, criar('span', { 'data-longo': `${porcento(1 - f)} a pagar`, 'data-curto': porcento(1 - f) })), { nome: 'A pagar', valor: dinheiro(pagar), linhas: [['Parte do imposto', porcento(1 - f)]] }) : null;
     const trilho = criar('div', { class: 'cobre-trilho', role: 'img', 'aria-label': `O crédito paga ${porcento(f)} do imposto${f < 1 ? ` e ${porcento(1 - f)} fica a pagar` : ''}` }, [credito, resto]);
-    const legenda = criar('ul', { class: 'cobre-legenda' }, [
-      criar('li', null, [criar('span', { class: 'chave chave-credito', 'aria-hidden': 'true' }), 'Pago com crédito', criar('strong', { text: dinheiro(pago) })]),
-      criar('li', null, [criar('span', { class: 'chave chave-pagar', 'aria-hidden': 'true' }), 'A pagar', criar('strong', { text: dinheiro(pagar) })]),
-    ]);
     el.cobre.replaceChildren(
       criar('div', { class: 'cobre' }, [
+        numerosDaAnalise(c, decimal(estado.modelo.p.aliquota || 0)),
         trilho,
-        legenda,
-        sobra ? criar('p', { class: 'cobre-nota', text: `O crédito das compras (${dinheiro(c.credito)}) passou o imposto: sobram ${dinheiro(-c.saldo)} de crédito.` }) : null,
+        tabelaDaAnalise(c, estado.modelo.grupos),
       ])
     );
     ajustarCobre();
   }
 
-  /** Tira o texto da parte da barra que ficou estreita demais para ele (o número continua na legenda e na dica). */
+  /** Numa parte estreita da barra fica só a %; se nem ela couber, o texto some (a % continua na tabela e na dica). */
   function ajustarCobre() {
     for (const p of el.cobre.querySelectorAll('.cobre-parte')) {
       const t = p.firstElementChild;
+      const cabe = () => t.offsetWidth + 20 <= p.clientWidth;
       t.style.visibility = '';
-      if (t.offsetWidth + 20 > p.clientWidth) t.style.visibility = 'hidden';
+      t.textContent = t.dataset.longo;
+      if (!cabe()) t.textContent = t.dataset.curto;
+      if (!cabe()) t.style.visibility = 'hidden';
     }
   }
 

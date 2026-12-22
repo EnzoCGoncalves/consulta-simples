@@ -46,10 +46,13 @@
     erroImposto: $('erroImposto'),
     explicaDebito: $('explicaDebito'),
     debito: $('debito'),
+    pctDebito: $('pctDebito'),
     credito: $('credito'),
+    pctCredito: $('pctCredito'),
     linhaSaldo: $('linhaSaldo'),
     rotuloSaldo: $('rotuloSaldo'),
     saldo: $('saldo'),
+    pctSaldo: $('pctSaldo'),
     carga: $('carga'),
     notasImposto: $('notasImposto'),
     cartao: $('cartaoResultado'),
@@ -438,6 +441,7 @@
       el.explicaDebito.textContent = `${decimal(p.aliquota)}% do faturamento`;
       el.rotuloSaldo.textContent = '(=) CBS e IBS a pagar';
       el.saldo.textContent = '—';
+      for (const pct of [el.pctDebito, el.pctCredito, el.pctSaldo]) pct.textContent = '';
       el.linhaSaldo.classList.remove('sobra');
       el.carga.textContent = 'Informe o faturamento para ver quanto fica para pagar.';
       return;
@@ -450,8 +454,12 @@
     el.linhaSaldo.classList.toggle('sobra', sobra);
     el.rotuloSaldo.textContent = sobra ? '(=) Crédito que sobra' : '(=) CBS e IBS a pagar';
     el.saldo.textContent = E.dinheiro(Math.abs(a.saldo));
-    if (sobra) el.carga.textContent = 'O crédito das compras é maior que o imposto do faturamento: a sobra fica como crédito para os próximos períodos.';
-    else el.carga.textContent = a.faturamento > 0 ? `Equivale a ${porcento(a.carga)} do faturamento.` : '';
+    // A análise: cada parte sobre o faturamento e sobre o total do imposto.
+    const temImposto = a.debito > 0;
+    el.pctDebito.textContent = a.faturamento > 0 ? `${porcento(a.cargaBruta)} do faturamento` : '';
+    el.pctCredito.textContent = temImposto ? `${porcento(a.cobre)} do imposto` : '';
+    el.pctSaldo.textContent = temImposto && !sobra ? `${porcento(a.resta)} do imposto · ${porcento(a.carga)} do faturamento` : '';
+    el.carga.textContent = [E.fraseDaCarga(a), sobra ? 'A sobra fica como crédito para os próximos períodos.' : ''].filter(Boolean).join(' ');
   }
 
   /** Formata o campo ao sair dele (1250000 → 1.250.000,00), se o valor for válido. */
@@ -904,7 +912,8 @@
         celula('td', conta ? E.dinheiro(conta.faturamento) : '—', 'valor'),
         celula('td', conta ? E.dinheiro(conta.debito) : '—', 'valor'),
         celula('td', cred ? E.dinheiro(cred.total.credito) : '—', 'valor'),
-        celula('td', aPagar, 'valor')
+        celula('td', aPagar, 'valor'),
+        celula('td', conta ? porcento(Math.max(0, conta.carga)) : '—', 'valor')
       );
     };
     el.corpoGrupo.replaceChildren(

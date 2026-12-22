@@ -232,6 +232,8 @@ td.valor { min-width: 0; }
 }
 .apuracao-linha small { display: block; color: var(--suave); font-size: .84rem; }
 .apuracao-linha strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.apuracao-valor { margin-left: auto; text-align: right; }
+.apuracao-valor small { color: var(--texto); font-weight: 600; font-variant-numeric: tabular-nums; } /* % do imposto e do faturamento */
 .apuracao-linha.total { background: var(--sim-fundo); font-weight: 700; }
 .apuracao-linha.total strong { font-size: 1.35rem; color: var(--sim); }
 .apuracao-linha.total.sobra { background: var(--linha-ativa); }

@@ -594,6 +594,8 @@
   /**
    * Imposto do período: débito sobre o faturamento menos o crédito das compras.
    * p: { faturamento, deducoes (ICMS, IPI e ISS das vendas, que saem da base), aliquota em % }. Saldo negativo = crédito que sobra.
+   * As porcentagens da análise (0,084 = 8,4%): carga = saldo sobre o faturamento; cargaBruta = imposto antes do crédito
+   * sobre o faturamento; cobre = parte do imposto que o crédito paga; resta = saldo sobre o imposto.
    */
   function apurar(credito, p) {
     const faturamento = p.faturamento || 0;
@@ -601,7 +603,31 @@
     const baseVendas = centavos(Math.max(0, faturamento - deducoes));
     const debito = centavos((baseVendas * (p.aliquota || 0)) / 100);
     const saldo = centavos(debito - credito);
-    return { faturamento, deducoes, baseVendas, debito, credito, saldo, carga: faturamento > 0 ? saldo / faturamento : 0 };
+    const sobre = (v, total) => (total > 0 ? v / total : 0);
+    return {
+      faturamento,
+      deducoes,
+      baseVendas,
+      debito,
+      credito,
+      saldo,
+      carga: sobre(saldo, faturamento),
+      cargaBruta: sobre(debito, faturamento),
+      cobre: sobre(credito, debito),
+      resta: sobre(saldo, debito),
+    };
+  }
+
+  /** A análise em uma frase, para quem não é da contabilidade: quanto do faturamento vai para o imposto (conta: de apurar). */
+  function fraseDaCarga(conta) {
+    if (!(conta.faturamento > 0)) return '';
+    const emCem = (v) => dinheiro(v * 100);
+    if (conta.saldo < 0) {
+      const frase = 'O crédito das compras passa o imposto: não há CBS e IBS a pagar.';
+      return conta.debito > 0 ? `${frase} Sem o crédito, seriam ${emCem(conta.cargaBruta)} de cada R$ 100 de faturamento.` : frase;
+    }
+    const frase = `De cada R$ 100 de faturamento, ${emCem(conta.carga)} vão para a CBS e o IBS.`;
+    return conta.credito > 0 ? `${frase} Sem o crédito das compras, seriam ${emCem(conta.cargaBruta)}.` : frase;
   }
 
   // ---------------------------------------------------------------- planilha
@@ -689,7 +715,7 @@
     const total = ini + cruz.resumo.length;
     const imposto = total + 2;
     const r = { ini, total, imposto, faturamento: imposto + 2, deducoes: imposto + 3, aliquota: imposto + 4, simples: imposto + 5 };
-    Object.assign(r, { debito: imposto + 6, credito: imposto + 7, saldo: imposto + 8, carga: imposto + 9, notas: imposto + 11 });
+    Object.assign(r, { debito: imposto + 6, credito: imposto + 7, saldo: imposto + 8, cargaBruta: imposto + 9, cobre: imposto + 10, carga: imposto + 11, notas: imposto + 13 });
     return r;
   }
 
@@ -780,7 +806,9 @@
       ),
       item(lugar.credito, '(−) Crédito das compras', { f: `F${rTotal}`, v: imp.cred.total.credito }, E.dinheiro),
       item(lugar.saldo, '(=) CBS e IBS a pagar (negativo: crédito que sobra)', { f: `IF(${D(lugar.faturamento)}="","",${D(lugar.debito)}-${D(lugar.credito)})`, v: temFaturamento ? conta.saldo : '' }, E.totalDinheiro, E.totalTexto),
-      item(lugar.carga, 'A pagar sobre o faturamento', { f: `IF(N(${D(lugar.faturamento)})>0,${D(lugar.saldo)}/${D(lugar.faturamento)},"")`, v: temFaturamento && p.faturamento > 0 ? conta.carga : '' }, E.porcento)
+      item(lugar.cargaBruta, 'Análise: imposto antes do crédito (% do faturamento)', { f: `IF(N(${D(lugar.faturamento)})>0,${D(lugar.debito)}/${D(lugar.faturamento)},"")`, v: temFaturamento && p.faturamento > 0 ? conta.cargaBruta : '' }, E.porcento),
+      item(lugar.cobre, 'Análise: crédito das compras (% do imposto)', { f: `IF(N(${D(lugar.debito)})>0,${D(lugar.credito)}/${D(lugar.debito)},"")`, v: conta.debito > 0 ? conta.cobre : '' }, E.porcento),
+      item(lugar.carga, 'Análise: a pagar (% do faturamento)', { f: `IF(N(${D(lugar.faturamento)})>0,${D(lugar.saldo)}/${D(lugar.faturamento)},"")`, v: temFaturamento && p.faturamento > 0 ? conta.carga : '' }, E.porcento)
     );
 
     const notas = [
@@ -912,6 +940,7 @@
     baseCbsIbs,
     creditos,
     apurar,
+    fraseDaCarga,
     gerar,
     nomeArquivo,
     dinheiro,
